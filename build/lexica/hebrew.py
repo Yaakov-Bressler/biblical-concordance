@@ -70,6 +70,7 @@ def build(site_data, dl, out_root):
             g = gloss or (sdef or '').split('|')[0].split(';')[0].split(',')[0]
             i = W.add(word, g[:80], '', letter, (cons, word), extra=[k, bdb or '', count, pos, xlit])
             if para.get(k):
-                out_para[i] = sorted([[f, m, n] for (f, m), n in para[k].items()], key=lambda x: (x[1], -x[2]))
-        meta = W.write(HEB_ORDER, para=out_para)
+                out_para[k] = sorted([[f, m, n] for (f, m), n in para[k].items()], key=lambda x: (x[1], -x[2]))
+        meta = W.write(HEB_ORDER, para=out_para, para_bucket=lambda k: int(re.match(r'\d+', k).group()) // 250)
+        meta_para = meta
         print(lang, meta['n'], 'lemmas')

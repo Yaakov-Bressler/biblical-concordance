@@ -147,9 +147,9 @@ def build(site_data, dl, out_root):
         body = f'<div class="pp"><b class="sy">{esc(hw)}</b>'
         if L and L['voc'] and L['c'] != e['c'] and e['etcbc']:
             body += f' <span class="sy muted">{esc(e["c"])}</span>'
-        body += f' <span class="gr">{esc(e["sp"] or (L["cat"] if L else ""))}</span>'
+        body += f' <span class="gm">{esc(e["sp"] or (L["cat"] if L else ""))}</span>'
         if L and L['stem']:
-            body += f' <span class="gr">{esc(L["stem"])}</span>'
+            body += f' <span class="gm">{esc(L["stem"])}</span>'
         if L and L['root']:
             body += f' · root <a class="xr sy" data-lx="syc" data-root="{esc(L["root"])}">{esc(L["root"])}</a>'
         if e['n']:

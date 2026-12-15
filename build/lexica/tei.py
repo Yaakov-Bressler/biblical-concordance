@@ -64,7 +64,7 @@ class TeiHtml:
         if tag in ('etym',):
             return f'<span class="et">{inner}</span>'
         if tag in ('pos', 'itype', 'gen', 'gramGrp', 'case', 'mood', 'tns', 'number', 'per', 'subc', 'usg'):
-            return f'<span class="gr">{inner}</span>'
+            return f'<span class="gm">{inner}</span>'
         if tag in ('lb',):
             return ' '
         if tag in ('note',) and el.get('type') == 'editorial':

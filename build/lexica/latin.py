@@ -319,7 +319,7 @@ def ls_pos(html_):
         return 'CONJ'
     if re.search(r'\bpron\b', t):
         return 'PRON'
-    if re.search(r'<span class="gr">\s*(m|f|n|comm)\.', t):
+    if re.search(r'<span class="gm">\s*(m|f|n|comm)\.', t):
         return 'N'
     return None
 
@@ -451,7 +451,7 @@ def build(site_data, dl, out_root):
             want_pos = 'PRON' if L['pos'] == 'PACK' else L['pos']
             m = [h for h in lsh if ls_pos(h) == want_pos]
             lsh = m or lsh[:2]
-        body = (f'<div class="pp"><b>{esc(L["pp"])}</b> <span class="gr">{POS_NAME.get(L["pos"], L["pos"])}</span> '
+        body = (f'<div class="pp"><b>{esc(L["pp"])}</b> <span class="gm">{POS_NAME.get(L["pos"], L["pos"])}</span> '
                 f'<span class="muted">· {L["n"]}× in the Vulgate</span></div>'
                 f'<section class="src"><h4>Whitaker\'s Words</h4>' + ''.join(f'<div>{esc(m)}</div>' for m in means) + '</section>')
         if lsh:

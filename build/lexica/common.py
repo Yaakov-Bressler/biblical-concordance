@@ -3,9 +3,9 @@
 Output layout for one language, under site/data/lexica/<lang>/ (see DATA_FORMAT.md):
   meta.json        name, sources, letters, entry-chunk boundaries
   list/<n>.json    headword rows for one letter: [[id, headword, gloss, extra...], ...]
-  e/<n>.json       entry bodies: {"<id>": "<html>", ...}
+  e/<n>.json       entries: {"<id>": [headword, gloss, html, extra...], ...}
   f/<key>.json     surface form -> analyses, bucketed by the form's first letter
-  p/<n>.json       attested paradigm data per entry id
+  p/<n>.json       attested paradigm data per entry id (hbo/arc: per OSHB lemma key)
 """
 import html
 import json
@@ -56,19 +56,20 @@ class LangWriter:
 
     def add(self, hw, gloss, body, letter, sortkey, extra=()):
         i = len(self.bodies)
-        self.bodies.append(body)
+        self.bodies.append([hw, gloss, body, *extra])
         self.rows.append((letter, sortkey, [i, hw, gloss, *extra]))
         return i
 
-    def write(self, letter_order, forms=None, para=None, form_key=None):
+    def write(self, letter_order, forms=None, para=None, form_key=None, para_bucket=None):
         if os.path.isdir(self.dir):
             shutil.rmtree(self.dir)
         # entry chunks by id range
         chunks, cur, size, start = [], {}, 0, 0
         for i, b in enumerate(self.bodies):
-            if cur and size + len(b) > CHUNK_BYTES:
+            n = len(b[2]) + len(b[0]) + len(b[1]) + 20
+            if cur and size + n > CHUNK_BYTES:
                 chunks.append((start, cur)); cur, size, start = {}, 0, i
-            cur[str(i)] = b; size += len(b) + 10
+            cur[str(i)] = b; size += n
         if cur:
             chunks.append((start, cur))
         for n, (_, c) in enumerate(chunks):
@@ -93,8 +94,9 @@ class LangWriter:
             meta['formBuckets'] = sorted(buckets)
         if para:
             files = {}
+            pb = para_bucket or (lambda i: int(i) // PARA_BUCKET)
             for i, v in para.items():
-                files.setdefault(i // PARA_BUCKET, {})[str(i)] = v
+                files.setdefault(pb(i), {})[str(i)] = v
             for k, d in files.items():
                 dump(os.path.join(self.dir, 'p', f'{k}.json'), d)
             meta['paraBucket'] = PARA_BUCKET

@@ -27,6 +27,15 @@ def gkey(s):
     return re.sub(r'[^α-ω]', '', s)
 
 
+def drop_enclitic_accent(s):
+    """ἐποίησά (accent thrown back from an enclitic) -> ἐποίησα"""
+    d = unicodedata.normalize('NFD', s)
+    acc = [i for i, c in enumerate(d) if c in '\u0301\u0300\u0342']
+    if len(acc) >= 2 and d[acc[-1]] == '\u0301':
+        d = d[:acc[-1]] + d[acc[-1] + 1:]
+    return nfc(d)
+
+
 def letter_of(s):
     k = gkey(s)
     return k[0].upper() if k else '?'
