@@ -22,12 +22,13 @@
       <input id="q" type="search" spellcheck="false" placeholder="Search… e.g. [root:ברא stem:niphal]   or   [lemma:אמר] ~3 [lemma:יהוה]" aria-label="Search query">
       <button type="button" id="kbdBtn" class="icon" title="Hebrew keyboard">⌨</button>
     </div>
-    <select id="scope" title="Search range"></select>
+    <select id="scope" class="adv" title="Search range"></select>
     <button type="submit" class="primary">Search</button>
-    <button type="button" id="builderBtn" title="Construct a grammatical search">Builder</button>
-    <button type="button" id="histBtn" class="icon" title="History and saved searches">☰</button>
+    <button type="button" id="builderBtn" class="adv" title="Construct a grammatical search">Builder</button>
+    <button type="button" id="histBtn" class="icon adv" title="History and saved searches">☰</button>
   </form>
   <div class="top-right">
+    <div class="modesw" role="group" aria-label="Interface mode"><button data-mode="simple" title="Plain-language search and a clean screen">Simple</button><button data-mode="advanced" title="Grammatical search, manuscripts, statistics and every tool">Advanced</button></div>
     <button id="tourBtn" title="Guided tour of every feature">▶ Tour</button>
     <a id="guideBtn" class="btnlink" href="guide.html" title="Step-by-step guide">Guide</a>
     <button id="settingsBtn" class="icon" title="Display settings">⚙</button>
@@ -55,12 +56,12 @@
 <main id="main">
   <section id="results" class="pane">
     <div class="pane-tabs">
-      <button data-tab="kwic" class="on">Concordance</button>
+      <button data-tab="kwic" class="on"><span class="lbl-adv">Concordance</span><span class="lbl-simple">Results</span></button>
       <button data-tab="verses">Verses</button>
-      <button data-tab="analysis">Analysis</button>
+      <button data-tab="analysis" class="adv">Analysis</button>
       <span class="spacer"></span>
       <span id="status" class="muted"></span>
-      <select id="sortSel" title="Sort concordance">
+      <select id="sortSel" class="adv" title="Sort concordance">
         <option value="canon">Biblical order</option>
         <option value="kw">Sort by keyword</option>
         <option value="lemma">Sort by lemma</option>
@@ -68,7 +69,7 @@
         <option value="left">Sort by preceding word</option>
         <option value="right">Sort by following word</option>
       </select>
-      <button id="exportBtn" class="icon" title="Export results (CSV)">⤓</button>
+      <button id="exportBtn" class="icon adv" title="Export results (CSV)">⤓</button>
     </div>
     <div id="qplan" class="qplan" hidden></div>
     <div id="resultsBody" class="pane-body">
@@ -78,11 +79,11 @@
   <div id="splitter" title="Drag to resize"></div>
   <section id="reader" class="pane">
     <div class="pane-tabs">
-      <button data-rtab="parallel" class="on">Parallel</button>
-      <button data-rtab="witness">Witnesses</button>
-      <button data-rtab="lexicon">Lexicon</button>
-      <button data-rtab="xref">Cross-refs</button>
-      <button data-rtab="tools">Passage tools</button>
+      <button data-rtab="parallel" class="on"><span class="lbl-adv">Parallel</span><span class="lbl-simple">Read</span></button>
+      <button data-rtab="witness" class="adv">Witnesses</button>
+      <button data-rtab="lexicon"><span class="lbl-adv">Lexicon</span><span class="lbl-simple">Word study</span></button>
+      <button data-rtab="xref"><span class="lbl-adv">Cross-refs</span><span class="lbl-simple">Related verses</span></button>
+      <button data-rtab="tools" class="adv">Passage tools</button>
       <span class="spacer"></span>
       <form id="gotoForm"><input id="goto" placeholder="Go to… Gen 1:1" spellcheck="false"></form>
       <button id="prevCh" class="icon" title="Previous chapter">◀</button>
@@ -100,6 +101,7 @@
 
 <script src="js/text.js"></script>
 <script src="js/morph.js"></script>
+<script src="js/glossary.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tour.js"></script>
 <script>document.getElementById('tourBtn').onclick = () => window.Tour && Tour.start();</script>

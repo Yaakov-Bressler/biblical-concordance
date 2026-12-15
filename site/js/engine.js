@@ -8,7 +8,8 @@ const DATA = '../data/';
 let META = null;          // corpora.json
 const CORPORA = {};       // id -> manifest
 const IDX = {};           // id -> index (Promise or object)
-let HEBLEX = null;        // lex/heb.json
+let HEBLEX = null;
+let HEBEN = null;         // lex/heb-en.json: English words per lemma (gloss + Strong's + KJV renderings)        // lex/heb.json
 let LXXLEM = null;        // lxx/lemmas.json
 const RESULTS = {};       // searchId -> result
 
@@ -376,7 +377,7 @@ function compileHeb(ix, c, errors) {
       test = k => L[k] && roots.has(L[k][5]);
     } else if (key === 'gloss') {
       const res = vals.map(v => new RegExp('\\b' + v.replace(/[.+^${}()\\[\]]/g, '\\$&').replace(/\*/g, '\\w*').replace(/\?/g, '\\w') + '\\b', 'i'));
-      test = k => L[k] && res.some(r => r.test(L[k][3] + '; ' + (L[k][8] || '') + '; ' + L[k][6].split(' | KJV:')[0]));
+      test = k => L[k] && res.some(r => r.test((HEBEN && HEBEN[k] ? HEBEN[k] + '; ' : '') + L[k][3] + '; ' + (L[k][8] || '') + '; ' + L[k][6].split(' | KJV:')[0]));
     } else {
       const tests = vals.map(rangeTest).filter(Boolean);
       const LF = lexemeFreq();
@@ -537,6 +538,7 @@ function compileTerm(ix, term, errors, termNo = 0) {
 async function search(reqId, { corpus, query, scope, recon = 'partial', maxHits = 200000 }) {
   if (recon === true) recon = 'all'; else if (recon === false || !recon) recon = 'partial';
   const ix = await getIndex(corpus, reqId);
+  if (corpus === 'heb' && !HEBEN && /\b(gloss|meaning|def):/i.test(query)) HEBEN = await getJSON('lex/heb-en.json').catch(() => ({}));
   const t0 = performance.now();
   R_LEMMA.length = 0;
   const terms = tokenizeQuery(query.trim());
