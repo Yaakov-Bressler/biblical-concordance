@@ -71,6 +71,8 @@ site as a whole is for non-commercial use.
 | English Targum translations | Sefaria (Etheridge 1862, London 1871, Ginsburg 1861, Sefaria Community Translation) | Public domain / CC0 / CC BY |
 | JPS 1917 | Sefaria | Public domain |
 | World English Bible, Clementine Vulgate, Douay-Rheims | [seven1m/open-bibles](https://github.com/seven1m/open-bibles) | Public domain |
+| KJV (1769), ASV (1901), Young's Literal, Darby, Berean Standard Bible, Rotherham, Geneva 1599, Webster, Bible in Basic English, Wycliffe | [scrollmapper/bible_databases](https://github.com/scrollmapper/bible_databases) (built by `build/build_english.py`) | Public domain (BSB dedicated 2023; BBE public domain in the US) |
+| Brenton's Septuagint in English (updated by Adam Boyd) | [curran-gehring/modern-brenton-septuagint](https://github.com/curran-gehring/modern-brenton-septuagint) `data/source/usfm` | Public domain / CC0 |
 | Cross references | [OpenBible.info](https://www.openbible.info/labs/cross-references/) | CC BY 4.0 |
 
 **Not included**
