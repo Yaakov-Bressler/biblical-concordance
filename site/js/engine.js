@@ -45,6 +45,7 @@ async function buildIndex(cid, progress) {
   if (isHeb && !HEBLEX) HEBLEX = await getJSON('lex/heb.json');
   if (isLxx && !LXXLEM) LXXLEM = await getJSON('lxx/lemmas.json');
   const books = man.books.map(b => b.id);
+  if (isHeb || isLxx) return buildFromSearchIndex(cid, man, books, script, norm, progress);
   let loaded = 0;
   const files = await Promise.all(books.map(b => getJSON(cid + '/' + b + '.json').then(d => {
     loaded++; if (progress) progress(loaded / books.length); return d;
@@ -118,6 +119,71 @@ async function buildIndex(cid, progress) {
   idx.verseByKey = new Map();
   verses.forEach((vv, i) => { const key = books[vv.b] + ' ' + vv.k; if (!idx.verseByKey.has(key)) idx.verseByKey.set(key, i); });
   // book -> mt id
+  idx.bookMt = man.books.map(b => b.mt || null);
+  return idx;
+}
+
+
+/* Fast path for the tagged corpora: one compact index (search.json + search.bin). */
+async function fetchWithProgress(url, progress, weight, base) {
+  const r = await fetch(DATA + url);
+  if (!r.ok) throw new Error('HTTP ' + r.status + ' for ' + url);
+  const total = +r.headers.get('content-length') || 0;
+  if (!r.body || !total) return r.arrayBuffer();
+  const reader = r.body.getReader(); const chunks = []; let got = 0;
+  for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; if (progress) progress(base + weight * Math.min(1, got / total)); }
+  const out = new Uint8Array(got); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out.buffer;
+}
+async function buildFromSearchIndex(cid, man, books, script, norm, progress) {
+  const isHeb = cid === 'heb';
+  let pj = 0, pb = 0;
+  const rep = () => progress && progress(0.5 * pj + 0.5 * pb);
+  const [jbuf, bin] = await Promise.all([
+    fetchWithProgress(cid + '/search.json', p => { pj = p; rep(); }, 1, 0),
+    fetchWithProgress(cid + '/search.bin', p => { pb = p; rep(); }, 1, 0),
+  ]);
+  const J = JSON.parse(new TextDecoder().decode(jbuf));
+  const B = new Uint8Array(bin);
+  const n = J.n;
+  const forms = new Dict(), pforms = new Dict();
+  forms.id(''); pforms.id('');
+  const T = J.tf.length;
+  const tF = new Int32Array(T), tPF = new Int32Array(T);
+  for (let i = 0; i < T; i++) {
+    const f = J.tf[i];
+    tF[i] = forms.id(isHeb ? Txt.hebCons(f) : Txt.greek(f));
+    tPF[i] = isHeb ? pforms.id(Txt.hebPointed(f)) : 0;
+  }
+  const F = new Int32Array(n), PF = new Int32Array(n), LM = new Int32Array(n), MO = new Int32Array(n), VI = new Int32Array(n), TR = new Int32Array(n);
+  for (let t = 0, o = 0; t < n; t++, o += 3) {
+    const tr = B[o] | (B[o + 1] << 8) | (B[o + 2] << 16);
+    TR[t] = tr; F[t] = tF[tr]; PF[t] = tPF[tr]; LM[t] = J.tl[tr]; MO[t] = J.tm[tr];
+  }
+  const verses = [];
+  const bookTokens = new Int32Array(books.length);
+  let s = 0;
+  for (let i = 0; i < J.verses.length; i += 4) {
+    const [bi, c, v, len] = [J.verses[i], J.verses[i + 1], J.verses[i + 2], J.verses[i + 3]];
+    for (let t = s; t < s + len; t++) VI[t] = verses.length;
+    verses.push({ b: bi, k: c + ':' + v, s, e: s + len });
+    bookTokens[bi] += len; s += len;
+  }
+  const alt = new Map();
+  for (let i = 0; i < J.alt.length; i += 2) {
+    const tr = J.alt[i + 1];
+    alt.set(J.alt[i], { f: tF[tr], pf: tPF[tr], l: J.tl[tr], m: J.tm[tr], t: J.tf[tr] });
+  }
+  const disp = { length: n };
+  const dispProxy = new Proxy(disp, { get: (o, k) => (k === 'length' ? n : J.tf[TR[k]]) });
+  const lemFreq = new Int32Array(J.lemmas.length);
+  for (let i = 0; i < n; i++) lemFreq[LM[i]]++;
+  const formFreq = new Int32Array(forms.list.length);
+  for (let i = 0; i < n; i++) formFreq[F[i]]++;
+  const idx = { cid, man, script, norm, books: J.books, n, F, PF, LM, MO, VI, verses, alt, disp: dispProxy,
+    forms: forms.list, pforms: pforms.list, lemmas: J.lemmas, morphs: J.morphs, lemFreq, formFreq, bookTokens };
+  idx.verseByKey = new Map();
+  verses.forEach((vv, i) => idx.verseByKey.set(J.books[vv.b] + ' ' + vv.k, i));
   idx.bookMt = man.books.map(b => b.mt || null);
   return idx;
 }

@@ -199,6 +199,13 @@ def build_lex(lexdir, out, lemma_counts):
             (s.get('mean', '') + (' | KJV: ' + s['usage'] if s.get('usage') else '')).strip(' |'),
             lemma_counts[key],
         ]
+    # keep the main lexicon small: short Strong's meaning here, full text in a separate file
+    full = {}
+    for k, v in lex.items():
+        full[k] = v[6]
+        short = v[6].split(' | KJV:')[0]
+        v[6] = short if len(short) <= 90 else short[:87].rsplit(' ', 1)[0] + '…'
+    dump(full, os.path.join(out, 'lex', 'heb-strong.json'))
     dump({'lemmas': lex, 'roots': roots,
           'fields': ['word', 'xlit', 'pos', 'gloss', 'bdb', 'root', 'strongDef', 'count'],
           'license': 'OSHB Hebrew Lexicon (CC BY 4.0); BDB and Strong text public domain',
