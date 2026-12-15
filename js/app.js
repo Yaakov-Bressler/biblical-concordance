@@ -671,9 +671,11 @@ async function renderLexicon(body) {
     // also root entry for context
     const rootEntry = bdbId.split('.').slice(0, 2).join('.') + '.aa';
     const rh = rootEntry !== bdbId && d[rootEntry] && /root-entry/.test(d[rootEntry]) ? `<div class="muted" style="margin-bottom:6px">${d[rootEntry]}</div>` : '';
-    $('#bdb').innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
-  }).catch(() => { $('#bdb').textContent = 'BDB not available.'; });
+    const bd = $('#bdb'); if (!bd) return;
+    bd.innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
+  }).catch(() => { const bd = $('#bdb'); if (bd) bd.textContent = 'BDB not available.'; });
   const info = await rpc('lemmaInfo', { corpus: 'heb', lemma: key });
+  if (!$('#lxStats')) return;   // panel was replaced while loading
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip" data-corpus="heb" data-search="${esc(f.replace(/־/g, ''))}+lemma:${esc(key)}"><span class="heb">${esc(f)}</span> <span class="muted">${n}</span></span>`).join('')}</div></div>
     <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk" data-corpus="heb" data-search="lemma:${esc(key)}">${esc(bookName(bk))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
@@ -698,6 +700,7 @@ async function renderLxxLemma(body, key) {
     <div id="lxAug"></div><div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
   if (window.Lexica) Lexica.augment($('#lxAug'), 'lxx', key);
   const info = await rpc('lemmaInfo', { corpus: 'lxx', lemma: key });
+  if (!$('#lxStats')) return;
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="muted">${info.count.toLocaleString()} occurrences</div><div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip gr" data-corpus="lxx" data-search="${esc(f)}">${esc(f)} <span class="muted">${n}</span></span>`).join('')}</div></div>
    <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk">${esc(bookName(bk, 'lxx'))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
