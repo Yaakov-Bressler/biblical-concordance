@@ -162,7 +162,9 @@ function plainHTML(text, cid, hlIdx) {
   if (typeof text !== 'string') return '';
   let s = text;
   if (sc === 'hebrew') { if (!S.accents) s = Txt.stripHebAccents(s); if (!S.vowels) s = Txt.stripHebAll(s); }
-  if (hlIdx && hlIdx.size) s = s.split(/\s+/).map((t, i) => hlIdx.has(i) ? `<span class="w hl">${esc(t)}</span>` : esc(t)).join(' ');
+  const lx = window.Lexica && Lexica.CORPUS_LANG[cid];
+  if (lx) s = s.split(/\s+/).map((t, i) => `<span class="pw${hlIdx && hlIdx.has(i) ? ' hl' : ''}" data-lx="${lx}">${esc(t)}</span>`).join(' ');  // clickable: lexica.js
+  else if (hlIdx && hlIdx.size) s = s.split(/\s+/).map((t, i) => hlIdx.has(i) ? `<span class="w hl">${esc(t)}</span>` : esc(t)).join(' ');
   else s = esc(s);
   if (S.translit !== 'off' && ['hebrew', 'greek', 'syriac'].includes(sc)) {
     const x = esc(tl(text, sc));
@@ -224,6 +226,7 @@ document.addEventListener('click', e => {
   if (r) { runSearch('heb', 'root:' + r.dataset.root); return; }
   const ref = e.target.closest('[data-ref]');
   if (ref) { const x = parseOsis(ref.dataset.ref); if (x) gotoRef(x.b, x.c, x.v); return; }
+  if (e.target.closest('[data-open-lexica]') && window.Lexica) { Lexica.openBrowser(); return; }
   const sq = e.target.closest('[data-search]');
   if (sq) { runSearch(sq.dataset.corpus || ST.corpus, sq.dataset.search); return; }
 });
@@ -515,7 +518,7 @@ async function renderParallel(body, scroll) {
       let extra = '';
       if (cid === 'heb' && d.seg && d.seg[k]) extra = `<span class="seg" title="${d.seg[k] === 'p' ? 'petuchah' : 'setumah'}">${d.seg[k] === 'p' ? 'פ' : 'ס'}</span>`;
       if (cid === 'mam' && d.notes && d.notes[k]) extra = ` <span class="kq" title="${esc(d.notes[k].map(n => n[1]).join('\n'))}">◦</span>`;
-      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}">${verseHTML(cid, val, hl)}${extra}${orig}</td>`;
+      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}">${verseHTML(cid, val, hl)}${extra}${orig}</td>`;
     }).join('')}</tr>`;
   }
   body.innerHTML = `<div class="chapter-head"><h2>${esc(bookName(b))} ${c}</h2><span class="muted he" style="font-size:1em">${esc((CMAP.heb.books.find(x => x.id === b) || {}).he || '')}</span><span class="spacer"></span>
@@ -526,6 +529,7 @@ async function renderParallel(body, scroll) {
   $('#pron').onchange = e => { S.translit = e.target.checked ? (S.translit === 'only' ? 'only' : 'under') : 'off'; if (S.tstyle === 'academic' && SIMPLE() && e.target.checked) S.tstyle = 'simple'; saveS(); renderReader(); if (ST.res) renderResults(); };
   $$('td.vn', body).forEach(td => td.onclick = () => { ST.ref.v = +td.dataset.goto; readerHL = null; writeHash(); $$('tr.cur', body).forEach(x => x.classList.remove('cur')); td.parentElement.classList.add('cur'); $('#goto').value = `${bookName(b)} ${c}:${ST.ref.v}`; });
   if (scroll) { const tr = $(`tr[data-v="${v}"]`, body); if (tr) tr.scrollIntoView({ block: 'center' }); }
+  if (window.Lexica) Lexica.afterRender(body, S.interlinear);
 }
 
 /* ----- witnesses ----- */
@@ -635,7 +639,7 @@ async function openLemma(corpus, key) {
   renderReader();
 }
 async function renderLexicon(body) {
-  if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry.</div>'; return; }
+  if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry. Words of the Targum, Peshitta and Vulgate open a dictionary popup.<br><br><button class="primary" data-open-lexica>Browse the Lexica</button></div>'; return; }
   const { corpus, key } = ST.lemma;
   if (corpus === 'lxx') return renderLxxLemma(body, key);
   await hebLex();
@@ -657,17 +661,21 @@ async function renderLexicon(body) {
     </div>
     <div id="lxStats"><span class="spinner"></span> counting…</div>
     <div id="lxEqOut"></div>
+    <div id="lxAug" data-hw="${esc(word)}"></div>
     <div class="bdb" id="bdb">${bdbId ? '<span class="spinner"></span> loading BDB…' : '<span class="muted">No BDB entry linked.</span>'}</div>
   </div>`;
+  if (window.Lexica) Lexica.augment($('#lxAug'), 'heb', key);
   getJSON('lex/heb-strong.json').then(d => { const el = $('#sdef'); if (el && d[key]) el.textContent = "Strong's: " + d[key]; }).catch(() => {});
   if (bdbId) getJSON(`lex/bdb/${bdbId.split('.')[0]}.json`).then(d => {
     let html = d[bdbId] || '';
     // also root entry for context
     const rootEntry = bdbId.split('.').slice(0, 2).join('.') + '.aa';
     const rh = rootEntry !== bdbId && d[rootEntry] && /root-entry/.test(d[rootEntry]) ? `<div class="muted" style="margin-bottom:6px">${d[rootEntry]}</div>` : '';
-    $('#bdb').innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
-  }).catch(() => { $('#bdb').textContent = 'BDB not available.'; });
+    const bd = $('#bdb'); if (!bd) return;
+    bd.innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
+  }).catch(() => { const bd = $('#bdb'); if (bd) bd.textContent = 'BDB not available.'; });
   const info = await rpc('lemmaInfo', { corpus: 'heb', lemma: key });
+  if (!$('#lxStats')) return;   // panel was replaced while loading
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip" data-corpus="heb" data-search="${esc(f.replace(/־/g, ''))}+lemma:${esc(key)}"><span class="heb">${esc(f)}</span> <span class="muted">${n}</span></span>`).join('')}</div></div>
     <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk" data-corpus="heb" data-search="lemma:${esc(key)}">${esc(bookName(bk))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
@@ -689,8 +697,10 @@ async function renderLxxLemma(body, key) {
   body.innerHTML = `<div class="lex"><div class="lh"><h2 class="gr" style="font-family:var(--grk)">${esc(L[0])}</h2><span class="d-x">${esc(tl(L[0] || '', 'greek'))}</span><span class="muted">${esc(L[2] || '')}</span></div>
     <div style="font-size:1.1em;margin:4px 0"><b>${esc(L[1] || '')}</b></div>
     <div class="actions"><button class="primary" data-corpus="lxx" data-search="lemma:${esc(L[0])}">Show all occurrences</button><button id="lxEq">Hebrew &amp; other equivalents</button></div>
-    <div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
+    <div id="lxAug"></div><div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
+  if (window.Lexica) Lexica.augment($('#lxAug'), 'lxx', key);
   const info = await rpc('lemmaInfo', { corpus: 'lxx', lemma: key });
+  if (!$('#lxStats')) return;
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="muted">${info.count.toLocaleString()} occurrences</div><div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip gr" data-corpus="lxx" data-search="${esc(f)}">${esc(f)} <span class="muted">${n}</span></span>`).join('')}</div></div>
    <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk">${esc(bookName(bk, 'lxx'))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
@@ -967,7 +977,8 @@ function openHelp() {
   const dlg = $('#helpDlg');
   const src = CORPORA.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.license || '')}</td><td>${esc(c.attribution || '')}${c.source ? ` <a href="${esc(c.source)}" target="_blank" rel="noopener">source</a>` : ''}${c.notes ? `<div class="muted">${esc(c.notes)}</div>` : ''}</td></tr>`).join('');
   dlg.innerHTML = `<div class="dlg"><button class="close" id="helpClose">Close</button><h2>How to search</h2>
-  <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon.</p>
+  <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon. Words of the Targum, Peshitta and Vulgate are clickable too: they open the Jastrow, Syriac or Latin dictionary, and with <i>interlinear</i> on they get a word-by-word gloss.</p>
+  <p><b>Lexica</b> (button at the top, or <kbd>d</kbd>): browsable dictionaries for Biblical Hebrew and Aramaic (BDB), Greek (LSJ, Abbott-Smith, Dodson), Latin (Lewis &amp; Short, Whitaker's Words), Jewish Aramaic (Jastrow) and Syriac (ETCBC, SEDRA), with paradigm tables for every word and a transliteration converter.</p>
   <h3>Words and phrases</h3>
   <table>
   <tr><td><code>ברא</code></td><td>a word by its consonants (vowels and accents ignored). Prefixes count as part of the word, so use <code>*ארץ</code> or <code>lemma:ארץ</code> to include הארץ, בארץ…</td></tr>
@@ -999,9 +1010,9 @@ function openHelp() {
   <h3>Greek fields (LXX)</h3>
   <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
   <h3>Other texts</h3><p>Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
-  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
+  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>d</kbd> Lexica · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
   <h3>Sources and licenses</h3><table>${src}</table>
-  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
+  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Lexica: Liddell–Scott–Jones and Lewis &amp; Short (Perseus Digital Library, CC BY-SA 4.0), Abbott-Smith and Dodson (public domain), Whitaker's Words (free for any use), Jastrow (public domain, digitized by Sefaria), ETCBC Syriac Corpus (CC BY-NC 4.0) and SEDRA III (George A. Kiraz, Syriac Computing Institute; personal and academic non-profit use). This work makes use of the Syriac Electronic Data Retrieval Archive (SEDRA) by George A. Kiraz, distributed by the Syriac Computing Institute. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
   dlg.showModal();
   $('#helpClose').onclick = () => dlg.close();
 }
@@ -1028,7 +1039,7 @@ function renderWelcome() {
     <h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
     <p>Search the Masoretic text by form, lemma, root and full grammatical parsing, then compare each verse across the Targum, Septuagint, Peshitta, Vulgate, the Samaritan Pentateuch and the Dead Sea Scrolls. Everything runs in your browser: once a text is loaded, searches take milliseconds.</p>
     <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code>${esc(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
-    <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word.</p>`;
+    <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word. Targum, Peshitta and Vulgate words open their dictionaries too, and <a data-open-lexica>Lexica</a> has dictionaries, paradigms and a transliterator for all six languages.</p>`;
 }
 
 function renderWelcomeSimple() {
@@ -1155,6 +1166,7 @@ document.addEventListener('keydown', e => {
   else if (k === '[') stepChapter(-1);
   else if (k === 'b') $('#builderBtn').click();
   else if (k === '?') openHelp();
+  else if (k === 'd' && window.Lexica) Lexica.openBrowser();
   else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) { ST.rtab = { w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]; writeHash(); renderReader(true); }
 });
 // a link to another #q=…/#r=… on this page (e.g. from the guide, or Back/Forward) re-reads the state

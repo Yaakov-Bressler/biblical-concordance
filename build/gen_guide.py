@@ -212,12 +212,23 @@ sec('tools', 'Vocabulary lists', '''
 <li>Click <b>List</b>. You get every lemma with its gloss, how often it occurs in the passage and in the whole Bible, ready for reading preparation. Click a row to open it in the lexicon.</li>
 </ol>''')
 
+sec('lexica', 'Dictionaries, paradigms and transliteration (Lexica)', '''
+<ol class="steps">
+<li>Click <b>Lexica</b> at the top (or press <kbd>d</kbd>). Choose a language: Biblical Hebrew, Biblical Aramaic, Greek, Latin, Targumic Aramaic or Syriac.</li>
+<li><b>Dictionary</b>: type a word as it appears in the text (any inflected form), a dictionary form, or an English meaning. Inflected forms are analysed for you, for example Latin <code>dixitque</code> gives <i>dico, perfect active indicative 3rd singular + -que</i>. Or browse the list letter by letter.</li>
+<li><b>Paradigms</b>: reference tables (Hebrew and Aramaic verb stems, Greek declensions and λύω, Syriac ܟܬܒ…), and for any word, every form actually attested in the Bible with counts. Click a form to search for it. Latin tables are generated in full for any verb, noun or adjective.</li>
+<li><b>Transliterate</b>: paste Hebrew, Aramaic, Greek or Syriac to get the academic (SBL) or simple transliteration, or type Latin letters to get the original script.</li>
+<li>In the reader, <b>click any word</b> in the Targum, Peshitta or Vulgate (as well as the Hebrew and Greek) for a quick card with its meaning and parsing.</li>
+</ol>
+<div class="tip">Each dictionary loads one letter at a time, so it stays quick on a slow connection. Targum words are matched to Jastrow automatically and the best guesses are listed first; check the entry when it matters.</div>''')
+
 sec('keys', 'Keyboard shortcuts', '''
 <table class="t">
 <tr><td><kbd>/</kbd></td><td>jump to the search box</td></tr>
 <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>next / previous result</td></tr>
 <tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>previous / next chapter</td></tr>
 <tr><td><kbd>b</kbd></td><td>open the Builder</td></tr>
+<tr><td><kbd>d</kbd></td><td>open Lexica (dictionaries, paradigms, transliteration)</td></tr>
 <tr><td><kbd>p</kbd> <kbd>w</kbd> <kbd>l</kbd> <kbd>x</kbd> <kbd>t</kbd></td><td>Parallel, Witnesses, Lexicon, Cross-refs, Passage tools</td></tr>
 <tr><td><kbd>?</kbd></td><td>quick help with the full syntax and the sources</td></tr>
 <tr><td><kbd>Esc</kbd></td><td>close any popup</td></tr>
@@ -243,6 +254,7 @@ sec('sources', 'Sources and licenses', '''
 <li><b>Targum Onkelos/Jonathan, Targum Pseudo-Jonathan</b> and their English translations, <b>JPS 1917</b>: Sefaria (license per text).</li>
 <li><b>Vulgate</b> (Clementine), <b>Douay-Rheims</b>, <b>World English Bible</b>: public domain.</li>
 <li><b>English versions</b>: KJV, ASV, Young's Literal, Darby, Berean Standard Bible, Rotherham, Geneva 1599, Webster, Bible in Basic English and Wycliffe (public domain, via scrollmapper/bible_databases), and <b>Brenton's Septuagint</b> in English (public domain, updated edition CC0).</li>
+<li><b>Lexica</b>: Liddell–Scott–Jones and Lewis &amp; Short (Perseus, CC BY-SA 4.0), Abbott-Smith and Dodson (public domain), Whitaker's Words (free use), Jastrow (public domain, via Sefaria), ETCBC Syriac (CC BY-NC 4.0) and SEDRA. This work makes use of the Syriac Electronic Data Retrieval Archive (SEDRA) by George A. Kiraz, distributed by the Syriac Computing Institute.</li>
 <li><b>Cross-references</b>: OpenBible.info (CC BY).</li>
 </ul>
 <p>Press <kbd>?</kbd> in the app for the full table with links to each source.</p>''')
