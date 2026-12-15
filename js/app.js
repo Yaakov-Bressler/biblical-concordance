@@ -63,7 +63,8 @@ const SCRIPT_CLASS = c => {
   if (m.script === 'syriac') return 'sy';
   return m.lang === 'la' ? 'la' : 'en';
 };
-const SEARCHABLE = ['heb', 'lxx', 'mam', 'tg', 'tgpj', 'syr', 'vul', 'sp', 'dss', 'jps', 'web', 'dra', 'tgen', 'tgpjen'];
+const ENGLISH = ['jps', 'kjv', 'bsb', 'asv', 'ylt', 'darby', 'rotherham', 'webster', 'geneva', 'bbe', 'wycliffe', 'web', 'dra', 'brenton', 'tgen', 'tgpjen'];
+const SEARCHABLE = ['heb', 'lxx', 'mam', 'tg', 'tgpj', 'syr', 'vul', 'sp', 'dss', ...ENGLISH];
 
 /* ---------------- references ---------------- */
 const ALIAS = {};
@@ -319,7 +320,7 @@ function wordForKwic(w, cls, idx, kwset, inKw) {
 function transFor(cid) {
   if (S.trans === 'none') return null;
   if (S.trans !== 'auto') return S.trans;
-  return { heb: 'jps', mam: 'jps', sp: 'jps', dss: 'jps', lxx: 'web', tg: 'tgen', tgpj: 'tgpjen', syr: 'web', vul: 'dra' }[cid] || null;
+  return { heb: 'jps', mam: 'jps', sp: 'jps', dss: 'jps', lxx: 'brenton', tg: 'tgen', tgpj: 'tgpjen', syr: 'web', vul: 'dra' }[cid] || null;
 }
 async function fillTranslations(root, tr) {
   for (const el of $$('[data-tr]', root)) {
@@ -845,7 +846,7 @@ function placePop(pop, btn) {
 /* ---------------- settings popover ---------------- */
 function openSettings(btn) {
   const pop = $('#settingsPop');
-  const trOpts = ['auto', 'none', 'jps', 'web', 'dra', 'tgen'].map(v => `<option value="${v}" ${S.trans === v ? 'selected' : ''}>${v === 'auto' ? 'automatic' : v === 'none' ? 'none' : esc(CMAP[v].name)}</option>`).join('');
+  const trOpts = ['auto', 'none', ...ENGLISH.filter(c => CMAP[c])].map(v => `<option value="${v}" ${S.trans === v ? 'selected' : ''}>${v === 'auto' ? 'automatic' : v === 'none' ? 'none' : esc(CMAP[v].name)}</option>`).join('');
   pop.innerHTML = `<h4>Transliteration</h4>
     <label><select id="sTr"><option value="off">off</option><option value="under">under the text</option><option value="only">instead of the text</option></select></label>
     <label><select id="sTs"><option value="academic">academic (bərēšît)</option><option value="simple">simple (bereshit)</option></select></label>
@@ -880,7 +881,10 @@ function openCols() {
       <span class="chip" data-preset="heb,lxx,tg,jps">MT · LXX · Targum · JPS</span>
       <span class="chip" data-preset="heb,mam,sp,dss">Hebrew witnesses</span>
       <span class="chip" data-preset="heb,tg,tgen">Targum study</span>
-      <span class="chip" data-preset="heb,lxx,web">Hebrew–Greek</span>
+      <span class="chip" data-preset="heb,lxx,brenton">Hebrew–Greek</span>
+      <span class="chip" data-preset="heb,kjv,jps,bsb">MT · KJV · JPS · BSB</span>
+      <span class="chip" data-preset="heb,ylt,rotherham,asv">Literal English</span>
+      <span class="chip" data-preset="kjv,asv,ylt,darby,bsb,jps">Compare English versions</span>
       <span class="chip" data-preset="heb,syr,vul,dra">Peshitta &amp; Vulgate</span>
       <span class="chip" data-preset="heb,lxx,tg,syr,vul">All ancient versions</span></div></div>`;
   dlg.showModal();
@@ -969,7 +973,8 @@ async function boot() {
   [CORPORA, STRUCT] = await Promise.all([getJSON('corpora.json'), getJSON('structure.json')]);
   CORPORA.forEach(c => { CMAP[c.id] = c; });
   buildAliases();
-  $('#corpus').innerHTML = SEARCHABLE.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('');
+  const grp = (label, ids) => `<optgroup label="${label}">${ids.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('')}</optgroup>`;
+  $('#corpus').innerHTML = grp('Hebrew Bible', ['heb', 'mam']) + grp('Ancient versions', ['lxx', 'tg', 'tgpj', 'syr', 'vul']) + grp('Manuscripts', ['sp', 'dss']) + grp('English', ENGLISH);
   fillScope();
   renderWelcome();
   buildKeyboard();
