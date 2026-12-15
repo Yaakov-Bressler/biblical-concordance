@@ -26,10 +26,25 @@ sec('start', 'Getting started', f'''
 <p>Every search and every verse you open is kept in the address bar, so you can bookmark a search or send a link to it.</p>
 {SHOW('basics')}''')
 
+sec('modes', 'Simple and Advanced modes', f'''
+<p>The switch at the top right changes how much of the program you see. Nothing is lost when you switch; your searches and settings stay.</p>
+<ol class="steps">
+<li><b>Simple</b> (the default) is for anyone. Type what you are looking for in plain words and the program works out what you mean:
+  <ul>
+  <li>an English word or phrase (<code>shepherd</code>, <code>love thy neighbour</code>) searches an English Bible (KJV unless you pick another), with a link to the Hebrew words behind it;</li>
+  <li>a verse or chapter (<code>Psalm 23</code>, <code>Gen 1:1</code>, <code>isa 53:5</code>) opens it;</li>
+  <li>a Hebrew word (<code>שלום</code>) finds every form of it, with prefixes and suffixes; Greek letters search the Septuagint.</li>
+  </ul></li>
+<li>In Simple mode each Hebrew hit shows its English meaning, the reader shows the Hebrew beside the KJV, and the tabs are called <b>Results</b>, <b>Read</b>, <b>Word study</b> and <b>Related verses</b>. Tick <b>pronunciation</b> or <b>word-by-word English</b> above the chapter for extra help.</li>
+<li><b>Advanced</b> adds everything else: the Builder, grammatical search syntax, ranges, sorting, Analysis, export, history, Witnesses and Passage tools, and every ancient version in the text menu.</li>
+<li>In both modes, any grammar term with a dotted underline (qal, wayyiqtol, construct, aorist…) explains itself when you hover over it.</li>
+</ol>
+<p>{T('kjv','shepherd')} <a class="try" href="{html.escape(R('Ps.23.1'))}">Try it: Psalm 23</a></p>''')
+
 sec('search', 'Your first search', f'''
 <ol class="steps">
 <li>Pick the text in the first drop-down. <b>Masoretic Text</b> is the default; the others are the Septuagint, MAM, the Targumim, Peshitta, Vulgate, Samaritan Pentateuch, Dead Sea Scrolls and the English versions.</li>
-<li>Type a word in the search box. Consonants are enough: <code>ברא</code> finds every vocalization of ברא. If you have no Hebrew keyboard, click <b>⌨</b> at the right edge of the box for an on-screen one.</li>
+<li>Type a word in the search box. In Simple mode you can type plain English or a verse reference too (see above). In Hebrew, consonants are enough: <code>ברא</code> finds every vocalization of ברא. If you have no Hebrew keyboard, click <b>⌨</b> at the right edge of the box for an on-screen one.</li>
 <li>Optionally pick a range in the second drop-down: Whole Bible, Torah, Prophets, Writings, Poetry, Five Megillot, Late Biblical Hebrew, one book, or <b>Custom…</b> for something like <code>Gen-Deut, Ps, Isa</code>.</li>
 <li>Press <kbd>Enter</kbd> or click <b>Search</b>. The hit count and timing appear above the results.</li>
 <li>Click any result line. The reader jumps to that verse with the hit highlighted.</li>

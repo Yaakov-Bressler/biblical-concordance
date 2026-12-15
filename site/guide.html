@@ -48,6 +48,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 </header>
 <div class="guide-wrap">
 <nav class="toc"><strong>Contents</strong><ol><li><a href="#start">Getting started</a></li>
+<li><a href="#modes">Simple and Advanced modes</a></li>
 <li><a href="#search">Your first search</a></li>
 <li><a href="#syntax">Words, phrases and combinations</a></li>
 <li><a href="#grammar">Grammatical searches (Hebrew)</a></li>
@@ -79,17 +80,31 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <p>The strip at the very bottom is <b>Instant Details</b>: hover over any Hebrew or Greek word and its lemma, gloss and full parsing appear there.</p>
 <p>Every search and every verse you open is kept in the address bar, so you can bookmark a search or send a link to it.</p>
 <a class="show" href="index.html?tour=basics">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="search"><h2>2. Your first search</h2>
+<section id="modes"><h2>2. Simple and Advanced modes</h2>
+<p>The switch at the top right changes how much of the program you see. Nothing is lost when you switch; your searches and settings stay.</p>
+<ol class="steps">
+<li><b>Simple</b> (the default) is for anyone. Type what you are looking for in plain words and the program works out what you mean:
+  <ul>
+  <li>an English word or phrase (<code>shepherd</code>, <code>love thy neighbour</code>) searches an English Bible (KJV unless you pick another), with a link to the Hebrew words behind it;</li>
+  <li>a verse or chapter (<code>Psalm 23</code>, <code>Gen 1:1</code>, <code>isa 53:5</code>) opens it;</li>
+  <li>a Hebrew word (<code>שלום</code>) finds every form of it, with prefixes and suffixes; Greek letters search the Septuagint.</li>
+  </ul></li>
+<li>In Simple mode each Hebrew hit shows its English meaning, the reader shows the Hebrew beside the KJV, and the tabs are called <b>Results</b>, <b>Read</b>, <b>Word study</b> and <b>Related verses</b>. Tick <b>pronunciation</b> or <b>word-by-word English</b> above the chapter for extra help.</li>
+<li><b>Advanced</b> adds everything else: the Builder, grammatical search syntax, ranges, sorting, Analysis, export, history, Witnesses and Passage tools, and every ancient version in the text menu.</li>
+<li>In both modes, any grammar term with a dotted underline (qal, wayyiqtol, construct, aorist…) explains itself when you hover over it.</li>
+</ol>
+<p><a class="try" href="index.html#c=kjv&amp;q=shepherd">Try it: <code>shepherd</code></a> <a class="try" href="index.html#r=Ps.23.1">Try it: Psalm 23</a></p><p class="top"><a href="#">↑ Contents</a></p></section>
+<section id="search"><h2>3. Your first search</h2>
 <ol class="steps">
 <li>Pick the text in the first drop-down. <b>Masoretic Text</b> is the default; the others are the Septuagint, MAM, the Targumim, Peshitta, Vulgate, Samaritan Pentateuch, Dead Sea Scrolls and the English versions.</li>
-<li>Type a word in the search box. Consonants are enough: <code>ברא</code> finds every vocalization of ברא. If you have no Hebrew keyboard, click <b>⌨</b> at the right edge of the box for an on-screen one.</li>
+<li>Type a word in the search box. In Simple mode you can type plain English or a verse reference too (see above). In Hebrew, consonants are enough: <code>ברא</code> finds every vocalization of ברא. If you have no Hebrew keyboard, click <b>⌨</b> at the right edge of the box for an on-screen one.</li>
 <li>Optionally pick a range in the second drop-down: Whole Bible, Torah, Prophets, Writings, Poetry, Five Megillot, Late Biblical Hebrew, one book, or <b>Custom…</b> for something like <code>Gen-Deut, Ps, Isa</code>.</li>
 <li>Press <kbd>Enter</kbd> or click <b>Search</b>. The hit count and timing appear above the results.</li>
 <li>Click any result line. The reader jumps to that verse with the hit highlighted.</li>
 </ol>
 <p><a class="try" href="index.html#c=heb&amp;q=%D7%91%D7%A8%D7%90">Try it: <code>ברא</code></a> <a class="try" href="index.html#c=heb&amp;q=%D7%91%D7%A8%D7%90&amp;s=Torah">Try it: <code>ברא in the Torah</code></a></p>
 <div class="tip"><b>Prefixes:</b> a plain word matches the whole written word, so <code>ארץ</code> does not find <code>הארץ</code>. Use a wildcard (<code>*ארץ</code>) or, better, a lemma search (<code>lemma:ארץ</code>), which finds every form with any prefix or suffix.</div><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="syntax"><h2>3. Words, phrases and combinations</h2>
+<section id="syntax"><h2>4. Words, phrases and combinations</h2>
 <p>Combine these freely:</p>
 <table class="t">
 <tr><th>Type</th><th>Finds</th></tr>
@@ -103,7 +118,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <tr><td><code>a|b</code></td><td>OR inside a field: <code>stem:piel|pual</code></td></tr>
 </table>
 <p><a class="try" href="index.html#c=heb&amp;q=lemma%3A%D7%97%D7%A1%D7%93%20%26%20lemma%3A%D7%90%D7%9E%D7%AA">Try it: <code>lemma:חסד &amp; lemma:אמת</code></a> <a class="try" href="index.html#c=heb&amp;q=lemma%3A%D7%93%D7%91%D7%A8%20~3%20lemma%3A%D7%99%D7%94%D7%95%D7%94">Try it: <code>lemma:דבר ~3 lemma:יהוה</code></a> <a class="try" href="index.html#c=heb&amp;q=%D7%95%D7%99%D7%90%D7%9E%D7%A8%20%D7%90%D7%9C%D7%94%D7%99%D7%9D">Try it: <code>ויאמר אלהים</code></a></p><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="grammar"><h2>4. Grammatical searches (Hebrew)</h2>
+<section id="grammar"><h2>5. Grammatical searches (Hebrew)</h2>
 <p>Every Hebrew word carries the Open Scriptures morphology, so you can search by any part of the parsing.</p>
 <ol class="steps">
 <li>Start with a field name, a colon and a value: <code>stem:hiphil</code>.</li>
@@ -129,7 +144,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <p><a class="try" href="index.html#c=heb&amp;q=%5Broot%3A%D7%A7%D7%93%D7%A9%20stem%3Ahiphil%5D">Try it: <code>[root:קדש stem:hiphil]</code></a> <a class="try" href="index.html#c=heb&amp;q=%5Bstem%3Aniphal%20form%3Aparticiple%20suffix%3Anone%5D">Try it: <code>[stem:niphal form:participle suffix:none]</code></a> <a class="try" href="index.html#c=heb&amp;q=freq%3A1">Try it: <code>freq:1</code></a> <a class="try" href="index.html#c=heb&amp;q=lang%3Aaramaic%2Bpos%3Averb">Try it: <code>lang:aramaic+pos:verb</code></a></p>
 <div class="tip">Ketiv and qere are both searched, so a word found only in the qere still turns up.</div>
 <a class="show" href="index.html?tour=grammar">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="builder"><h2>5. The Builder (no syntax needed)</h2>
+<section id="builder"><h2>6. The Builder (no syntax needed)</h2>
 <ol class="steps">
 <li>Click <b>Builder</b> in the search bar (or press <kbd>b</kbd>).</li>
 <li>For the first word, choose values from the drop-downs: lemma or root, part of speech, stem, form, person, gender, number, suffix and so on. Leave anything you don't care about empty.</li>
@@ -138,14 +153,14 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <li>Click <b>Search</b> in the Builder.</li>
 </ol>
 <a class="show" href="index.html?tour=grammar">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="greek"><h2>6. Searching the Septuagint and other texts</h2>
+<section id="greek"><h2>7. Searching the Septuagint and other texts</h2>
 <ol class="steps">
 <li>Choose <b>Septuagint</b> in the text drop-down.</li>
 <li>Search by Greek lemma (<code>lemma:ποιέω</code> or <code>lemma:G4160</code>), by meaning (<code>gloss:</code>) or by parsing: <code>tense:</code>, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>pos:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</li>
 <li>For the Targumim, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions, search words and phrases with wildcards. Latin treats j/i and v/u as the same letter.</li>
 </ol>
 <p><a class="try" href="index.html#c=lxx&amp;q=lemma%3A%CE%B4%CE%B9%CE%BA%CE%B1%CE%B9%CE%BF%CF%83%CF%8D%CE%BD%CE%B7">Try it: <code>lemma:δικαιοσύνη</code></a> <a class="try" href="index.html#c=lxx&amp;q=%5Bpos%3Averb%20tense%3Aaorist%20mood%3Aimperative%5D">Try it: <code>[pos:verb tense:aorist mood:imperative]</code></a> <a class="try" href="index.html#c=tg&amp;q=%D7%9E%D7%99%D7%9E%D7%A8%D7%90">Try it: <code>מימרא</code></a> <a class="try" href="index.html#c=dss&amp;q=%D7%90%D7%9C%D7%95%D7%94%D7%99%D7%9D">Try it: <code>אלוהים</code></a></p><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="results"><h2>7. Reading the results</h2>
+<section id="results"><h2>8. Reading the results</h2>
 <ol class="steps">
 <li><b>Concordance</b> shows each hit in the middle of a line with words of context on both sides. Press <kbd>j</kbd> and <kbd>k</kbd> to move down and up; the reader follows.</li>
 <li>Use the sort menu to group hits: biblical order, by keyword, by lemma, by parsing, or by the preceding or following word. Sorting by the following word is the fastest way to see a word's typical objects and phrases.</li>
@@ -153,7 +168,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <li>Change how many words of context the concordance shows in <b>⚙ Settings → concordance context</b>.</li>
 </ol>
 <a class="show" href="index.html?tour=results">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="analysis"><h2>8. Analysis: statistics, collocates and translation equivalents</h2>
+<section id="analysis"><h2>9. Analysis: statistics, collocates and translation equivalents</h2>
 <ol class="steps">
 <li>Run a search and click the <b>Analysis</b> tab.</li>
 <li>Read the cards: <b>Distribution by book</b> (tick <i>per 10,000 words</i> to adjust for book length), <b>Forms</b>, <b>Lemmas</b> and <b>Parsings</b>. Click a book or an entry to narrow the search.</li>
@@ -163,14 +178,14 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 </ol>
 <p><a class="try" href="index.html#c=heb&amp;q=lemma%3A%D7%97%D7%A1%D7%93">Try it: <code>lemma:חסד</code></a> then open Analysis → Translation equivalents → Septuagint.</p>
 <a class="show" href="index.html?tour=results">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="export"><h2>9. Export, history and saved searches</h2>
+<section id="export"><h2>10. Export, history and saved searches</h2>
 <ol class="steps">
 <li>Click <b>⤓</b> above the results to download every hit as a CSV file (book, reference, hit, lemma, parsing, verse) that opens in Excel or Google Sheets.</li>
 <li>Click <b>☰</b> in the search bar to see your recent searches. Click one to run it again.</li>
 <li>In the same menu, click <b>Save current search</b> to keep a search in a separate list that is never pushed out by new history.</li>
 <li>To share or bookmark a search, copy the address bar: it holds the text, query, range and verse.</li>
 </ol><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="reader"><h2>10. The parallel reader</h2>
+<section id="reader"><h2>11. The parallel reader</h2>
 <ol class="steps">
 <li>Type a reference in <b>Go to…</b> in the reader bar (<code>Gen 1:1</code>, <code>Ps 23</code>, <code>1 Sam 3:4</code>) and press <kbd>Enter</kbd>. Use ◀ ▶ or <kbd>[</kbd> <kbd>]</kbd> to change chapter.</li>
 <li>Click <b>Texts</b> to choose which versions appear side by side, or click a preset: <i>MT · LXX · Targum · JPS</i>, <i>Hebrew witnesses</i>, <i>Hebrew–Greek</i> (with Brenton's English LXX), <i>MT · KJV · JPS · BSB</i>, <i>Literal English</i>, <i>Compare English versions</i>, <i>All ancient versions</i>. All columns follow Hebrew verse numbering, so where the LXX or Vulgate numbers differently the right verse still lines up.</li>
@@ -181,7 +196,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 </ol>
 <p><a class="try" href="index.html#r=Ps.23.1">Try it: open Psalm 23</a></p>
 <a class="show" href="index.html?tour=reader">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="translit"><h2>11. Transliteration, translation and display</h2>
+<section id="translit"><h2>12. Transliteration, translation and display</h2>
 <ol class="steps">
 <li>Click <b>⚙</b> in the top right.</li>
 <li><b>Transliteration</b>: <i>under the text</i> adds a line under each Hebrew and Greek verse; <i>instead of the text</i> replaces it. Choose <i>academic</i> (bərēšît) or <i>simple</i> (bereshit).</li>
@@ -190,7 +205,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <li><b>Theme</b>: light, sepia or dark.</li>
 </ol>
 <p>Settings are saved in your browser and apply to this guide too.</p><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="witnesses"><h2>12. Comparing textual witnesses</h2>
+<section id="witnesses"><h2>13. Comparing textual witnesses</h2>
 <ol class="steps">
 <li>Go to a verse and click the <b>Witnesses</b> tab (or press <kbd>w</kbd>).</li>
 <li>The Masoretic Text is on top. Under it are the Miqra according to the Masorah (MAM), the Samaritan Pentateuch (Torah only) and every Dead Sea Scroll that preserves the verse, each word aligned to the MT.</li>
@@ -208,7 +223,7 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <li>Click <b>Find</b>. Every verse where the witness differs is listed with the difference highlighted. Click a reference to open it in the Witnesses tab.</li>
 </ol>
 <a class="show" href="index.html?tour=witnesses">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="lexicon"><h2>13. The lexicon and every use of a word</h2>
+<section id="lexicon"><h2>14. The lexicon and every use of a word</h2>
 <ol class="steps">
 <li>Click any Hebrew word in the reader or the results. The <b>Lexicon</b> tab opens (press <kbd>l</kbd> later to come back to it).</li>
 <li>The top shows the headword, transliteration, part of speech, Strong's number, how many times it occurs, the gloss and the Strong's definition.</li>
@@ -222,21 +237,21 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 </ol>
 <p><a class="try" href="index.html#r=Gen.1.1&amp;t=lexicon&amp;l=heb%3A1254a">Try it: the lexicon entry for ברא</a></p>
 <a class="show" href="index.html?tour=lexicon">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="xref"><h2>14. Cross-references and similar verses</h2>
+<section id="xref"><h2>15. Cross-references and similar verses</h2>
 <ol class="steps">
 <li>Go to a verse and click <b>Cross-refs</b> (or press <kbd>x</kbd>).</li>
 <li>The top list is the cross-references for the verse (OpenBible.info data), with the text of each one shown so you can scan them. Click a reference to go there.</li>
 <li><b>Verses sharing rare Hebrew words</b> lists the verses that share the most uncommon words with this one, which finds parallels and quotations the cross-references miss.</li>
 </ol>
 <a class="show" href="index.html?tour=more">▶ Show me in the tour</a><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="tools"><h2>15. Vocabulary lists</h2>
+<section id="tools"><h2>16. Vocabulary lists</h2>
 <ol class="steps">
 <li>Open <b>Passage tools</b>.</li>
 <li>Under <b>Vocabulary list</b>, choose Hebrew or Greek (LXX) and the chapters of the current book.</li>
 <li>Optionally set <b>max total occurrences</b> (for example 50) to keep only the rarer words.</li>
 <li>Click <b>List</b>. You get every lemma with its gloss, how often it occurs in the passage and in the whole Bible, ready for reading preparation. Click a row to open it in the lexicon.</li>
 </ol><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="keys"><h2>16. Keyboard shortcuts</h2>
+<section id="keys"><h2>17. Keyboard shortcuts</h2>
 <table class="t">
 <tr><td><kbd>/</kbd></td><td>jump to the search box</td></tr>
 <tr><td><kbd>j</kbd> / <kbd>k</kbd></td><td>next / previous result</td></tr>
@@ -247,14 +262,14 @@ html[data-theme="dark"] .guide ol.steps > li::before { color: #1b1b1b; }
 <tr><td><kbd>Esc</kbd></td><td>close any popup</td></tr>
 <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>during the tour: previous / next step</td></tr>
 </table><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="offline"><h2>17. Installing it and using it offline</h2>
+<section id="offline"><h2>18. Installing it and using it offline</h2>
 <ol class="steps">
 <li>In Chrome or Edge, click the install icon in the address bar (or menu → <i>Install Mikra</i>). On iPhone or iPad, use Share → <i>Add to Home Screen</i>.</li>
 <li>Open each text you want once while online. It is saved in your browser.</li>
 <li>After that the site opens and searches without a connection.</li>
 </ol>
 <div class="tip">On a slow connection, the first search in the Masoretic Text or the Septuagint downloads a compact index of a few hundred KB; full verse texts are fetched one book at a time as you read.</div><p class="top"><a href="#">↑ Contents</a></p></section>
-<section id="sources"><h2>18. Sources and licenses</h2>
+<section id="sources"><h2>19. Sources and licenses</h2>
 <p>All texts are free and openly licensed. Several are licensed for non-commercial use only, which is why this site is free and non-commercial.</p>
 <ul>
 <li><b>Masoretic Text</b>: Westminster Leningrad Codex with Open Scriptures morphology (CC BY 4.0).</li>
