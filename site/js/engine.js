@@ -215,6 +215,7 @@ function getIndex(cid, reqId) {
    sep     := whitespace (adjacent) | '~N' (within N words after, same verse) | '~~N' (within N words
               before or after, across verse boundaries in the same book) | '&' (anywhere in same verse)
               | '&N' (within N verses before or after, same book) | '..' (same as ~99)
+              | '@clause' / '@phrase' (anywhere in the same clause / phrase, Hebrew Bible only; BHSA syntax)
    cond    := ['!'] [key ':'] value ('|' value)*
 */
 function tokenizeQuery(q) {
@@ -233,7 +234,11 @@ function tokenizeQuery(q) {
     if (q.startsWith('~~', i)) { const m = /^~~(\d+)/.exec(q.slice(i)); out.push({ t: 'gap', near: m ? +m[1] : 5 }); i += m ? m[0].length : 2; continue; }
     if (c === '~') { const m = /^~(\d+)/.exec(q.slice(i)); out.push({ t: 'gap', max: m ? +m[1] : 5 }); i += m ? m[0].length : 1; continue; }
     if (q.startsWith('..', i)) { out.push({ t: 'gap', max: 999 }); i += 2; continue; }
-    const m = /^[^\s\[\]"&~]+/.exec(q.slice(i));
+    if (c === '@') {
+      const m = /^@(clause|phrase|cl|ph)\b/i.exec(q.slice(i));
+      if (m) { out.push({ t: 'gap', same: /^c/i.test(m[1]) ? 'SCL' : 'SPH' }); i += m[0].length; continue; }
+    }
+    const m = /^[^\s\[\]"&~@]+/.exec(q.slice(i));
     out.push({ t: 'term', body: m[0].split('+').filter(Boolean) });
     i += m[0].length;
   }
@@ -262,7 +267,7 @@ function parseCond(s) {
   let key = 'word', val = s;
   const m = /^([a-zA-Z]+):(.*)$/.exec(s);
   if (m) { key = m[1].toLowerCase(); val = m[2]; }
-  const ALIAS = { binyan: 'stem', tense: 'tense', conj: 'form', aspect: 'form', verbform: 'form', p: 'person', g: 'gender', n: 'number', st: 'state', l: 'lemma', r: 'root', lex: 'lemma', w: 'word', f: 'word', surface: 'word', form: 'form', sfx: 'suffix', suf: 'suffix', pre: 'prefix', strongs: 'strong', def: 'gloss', meaning: 'gloss', png: 'pgn' };
+  const ALIAS = { binyan: 'stem', tense: 'tense', conj: 'form', aspect: 'form', verbform: 'form', p: 'person', g: 'gender', n: 'number', st: 'state', l: 'lemma', r: 'root', lex: 'lemma', w: 'word', f: 'word', surface: 'word', form: 'form', sfx: 'suffix', suf: 'suffix', pre: 'prefix', strongs: 'strong', def: 'gloss', meaning: 'gloss', png: 'pgn', func: 'function', fn: 'function', fun: 'function', ph: 'phrase', phr: 'phrase', cl: 'clause', clausetype: 'clause', rel: 'rela', relation: 'rela', ck: 'clausekind', ckind: 'clausekind' };
   key = ALIAS[key] || key;
   return { key, neg, vals: val.split('|').filter(x => x !== '') };
 }
@@ -343,7 +348,55 @@ function rangeTest(v) {
   switch (m[1]) { case '<': return x => x < a; case '>': return x => x > a; case '<=': return x => x <= a; case '>=': return x => x >= a; default: return x => x === a; }
 }
 
+/* ---------- BHSA syntax (heb only, loaded on demand) ---------- */
+const SYN_FIELDS = { function: 'SFN', phrase: 'SPT', clause: 'SCT', rela: 'SRL', clausekind: 'SCK' };
+const SYN_JSON_FIELD = { function: 'function', phrase: 'phrase', clause: 'clause', rela: 'rela', clausekind: 'kind' };
+const SYN_ALIAS = {
+  function: { subject: 'Subj', subj: 'Subj', object: 'Objc', obj: 'Objc', predicate: 'Pred', verb: 'Pred', complement: 'Cmpl',
+    adjunct: 'Adju', time: 'Time', location: 'Loca', place: 'Loca', negation: 'Nega', vocative: 'Voct', conjunction: 'Conj',
+    relative: 'Rela', modifier: 'Modi', interjection: 'Intj', question: 'Ques', fronted: 'Frnt', 'predicate-complement': 'PreC',
+    'predicate-object': 'PreO|PtcO', 'predicate-subject': 'PreS', existence: 'Exst|ExsS', supplement: 'Supp' },
+  phrase: { noun: 'NP', verb: 'VP', prep: 'PP', preposition: 'PP', conj: 'CP', conjunction: 'CP', adverb: 'AdvP', adjective: 'AdjP',
+    name: 'PrNP', negative: 'NegP', pronoun: 'PPrP|DPrP|IPrP', interrogative: 'InrP', interjection: 'InjP' },
+  clause: { wayyiqtol: 'Way0|WayX', weqatal: 'WQt0|WQtX', nominal: 'NmCl', verbless: 'NmCl|AjCl', participle: 'Ptcp',
+    infinitive: 'InfC|InfA', 'infinitive-construct': 'InfC', 'infinitive-absolute': 'InfA', imperative: 'ZIm0|ZImX|WIm0|WImX|xIm0|xImX|XImp|WXIm',
+    qatal: 'xQt0|xQtX|XQtl|WXQt|ZQt0|ZQtX|WxQ0|WxQX', yiqtol: 'xYq0|xYqX|XYqt|WXYq|ZYq0|ZYqX|WxY0|WxYX|WYq0|WYqX',
+    ellipsis: 'Ellp', vocative: 'Voct', casus: 'CPen', 'casus-pendens': 'CPen', macrosyntactic: 'MSyn' },
+  rela: { object: 'Objc', attributive: 'Attr', adjunct: 'Adju', coordinated: 'Coor', subject: 'Subj', complement: 'Cmpl',
+    resumptive: 'Resu', regens: 'RgRc', specification: 'Spec', 'predicate-complement': 'PreC' },
+  clausekind: { verbal: 'VC', nominal: 'NC', 'without-predicate': 'WP', wp: 'WP' },
+};
+let SYNJ = null;
+async function loadSyntax(ix) {
+  if (ix.SFN) return;
+  const [jb, bin] = await Promise.all([fetch(DATA + 'heb/syntax.json').then(r => r.json()), fetch(DATA + 'heb/syntax.bin').then(r => r.arrayBuffer())]);
+  SYNJ = jb;
+  const n = jb.n;
+  if (n !== ix.n) throw new Error('syntax data does not match the Hebrew index');
+  ix.SFN = new Uint8Array(bin, 0, n); ix.SPT = new Uint8Array(bin, n, n); ix.SCT = new Uint8Array(bin, 2 * n, n);
+  ix.SRL = new Uint8Array(bin, 3 * n, n); ix.SCK = new Uint8Array(bin, 4 * n, n);
+  const b = bin.slice(5 * n);
+  ix.SCL = new Uint16Array(b, 0, n); ix.SPH = new Uint16Array(b, 2 * n, n);
+}
+const needsSyntax = q => /(^|[\s\[+!-])(function|func|fn|fun|phrase|phr|ph|clause|clausetype|cl|rela|rel|relation|clausekind|ckind|ck):|@(clause|phrase|cl|ph)\b/i.test(q);
+function compileSyn(ix, c, errors) {
+  if (!ix.SFN) { errors.push('Syntax data is not loaded.'); return null; }
+  const list = SYNJ.fields[SYN_JSON_FIELD[c.key]], al = SYN_ALIAS[c.key];
+  const mask = new Uint8Array(list.length);
+  for (const v of c.vals) {
+    const codes = (al[v.toLowerCase()] || v).split('|');
+    let any = false;
+    for (const cd of codes) {
+      const re = wildRe(cd.toLowerCase());
+      list.forEach((x, i) => { if (x && re.test(x.toLowerCase())) { mask[i] = 1; any = true; } });
+    }
+    if (!any) errors.push(`Unknown value "${v}" for ${c.key}:. Values: ${list.filter(Boolean).join(', ')}`);
+  }
+  return { col: SYN_FIELDS[c.key], mask };
+}
+
 function compileHeb(ix, c, errors) {
+  if (SYN_FIELDS[c.key]) return compileSyn(ix, c, errors);
   const L = HEBLEX.lemmas, R = HEBLEX.roots;
   const V = Morph.VOCAB.heb;
   const key = c.key, vals = c.vals;
@@ -398,7 +451,7 @@ function compileHeb(ix, c, errors) {
       break;
     }
     case 'stem': {
-      const codes = vals.map(v => look(V.stem, v) || (bad(v), '??'));
+      const codes = vals.flatMap(v => (look(V.stem, v) || (bad(v), '??')).split('|'));
       pred = p => p.head.pos === 'V' && codes.some(cd => p.lang === cd[0] && p.head.stem === cd[1]);
       break;
     }
@@ -543,6 +596,10 @@ async function search(reqId, { corpus, query, scope, recon = 'partial', maxHits 
   R_LEMMA.length = 0;
   const terms = tokenizeQuery(query.trim());
   if (!terms.length) return { error: 'Empty query' };
+  if (needsSyntax(query)) {
+    if (corpus !== 'heb') return { error: 'Clause and phrase syntax (function:, phrase:, clause:, rela:, @clause, @phrase) can only be searched in the Hebrew Bible.' };
+    await loadSyntax(ix);
+  }
   const errors = [];
   let preds = terms.map((t, i) => compileTerm(ix, t, errors, i));
   if (errors.length) return { error: errors.join('\n') };
@@ -580,7 +637,10 @@ function matchRest(ix, preds, terms, i, prevTok, vi, toks) {
   const V = ix.verses, v = V[ix.VI[prevTok]];
   const gap = terms[i].gap || { max: 1 };
   let from, to, sameBook = false;
-  if (gap.any) { from = v.s; to = v.e - 1; }
+  const same = gap.same ? ix[gap.same] : null, sid = same ? same[prevTok] : 0;
+  if (same && !sid) return false;
+  if (same) { from = Math.max(0, prevTok - 80); to = Math.min(ix.n - 1, prevTok + 80); }
+  else if (gap.any) { from = v.s; to = v.e - 1; }
   else if (gap.near !== undefined || gap.verses !== undefined) {
     const pv = ix.VI[prevTok];
     if (V[pv].sc !== undefined) {
@@ -593,6 +653,7 @@ function matchRest(ix, preds, terms, i, prevTok, vi, toks) {
   const book = V[ix.VI[prevTok]].b;
   for (let t = from; t <= to; t++) {
     if (toks.includes(t)) continue;
+    if (same && same[t] !== sid) continue;
     if (sameBook && V[ix.VI[t]].b !== book) continue;
     if (preds[i](t, toks)) { toks.push(t); if (matchRest(ix, preds, terms, i + 1, t, vi, toks)) return true; toks.pop(); }
   }
@@ -618,6 +679,15 @@ function stats(ix, hits) {
     lemmas: top(lemmas, 60).map(([li, c]) => [ix.lemmas[li], c, ix.lemFreq[li]]),
     morphs: top(morphs, 60).map(([mi, c]) => [ix.morphs[mi], c]),
   };
+  if (ix.SFN && SYNJ) {
+    const fn = new Map(), ct = new Map();
+    for (const h of hits) {
+      const t = h[1];
+      if (ix.SFN[t]) fn.set(SYNJ.fields.function[ix.SFN[t]], (fn.get(SYNJ.fields.function[ix.SFN[t]]) || 0) + 1);
+      if (ix.SCT[t]) ct.set(SYNJ.fields.clause[ix.SCT[t]], (ct.get(SYNJ.fields.clause[ix.SCT[t]]) || 0) + 1);
+    }
+    out.syntax = { functions: top(fn, 30), clauses: top(ct, 40) };
+  }
   // verb stem x form matrix for Hebrew
   if (ix.cid === 'heb') {
     const mat = {};

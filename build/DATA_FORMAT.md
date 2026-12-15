@@ -61,6 +61,26 @@ attached to the surface form, as the source has it.
 - `dss`: `{"b":..,"v":{"1:1":[["1QIsaa","consonantal text"],["4Q55","..."]]}}`
   (one entry per scroll that preserves any part of the verse, words in order).
 
+## BHSA syntax and BHS text
+Written by `build/build_bhs.py` from the ETCBC BHSA (Text-Fabric, tf/2021).
+- `bhs/<Book>.json`: plain text corpus (BHS text with BHSA pointing and accents).
+- `heb/syntax.json` + `heb/syntax.bin`: syntax per OSHB token, in `heb/search.bin`
+  token order. The bin holds 5 byte columns (phrase function, phrase type, clause
+  type, clause relation, clause kind; codes index the lists in `syntax.json`
+  `fields`, 0 = none), then two uint16 LE columns (clause id, phrase id; dense
+  ids mod 65535 + 1, 0 = none; only compared between nearby tokens).
+- `syn/<Book>.json`: `{"b","codes":{...},"v":{"1:1":[[fn,pt,ct,rl] | 0, ...]}}`
+  per OSHB word, for the reader.
+Rebuild `heb/syntax.*` whenever `heb/` or `heb/search.*` changes.
+
+## MT-LXX word alignment: `site/data/align/<Book>.json`
+Written by `build/build_align.py` from `heb/` and `lxx/` (no source clones needed).
+`{"b":"Gen","v":{"1:1":[A, M, P, U]}}` — `A[j]`: index of the MT word that LXX
+word `j` renders, or -1; `M`: MT word indices the LXX doesn't render (minus);
+`P`: LXX word indices with no MT counterpart (plus); `U`: LXX word indices whose
+rendering of that Hebrew word is rare across the LXX. Trailing empty lists are
+dropped. Jer 25–51, Exod 35–40 and Prov 24–31 (LXX order) have no alignment.
+
 ## Cross references: `site/data/xref/<Book>.json`
 `{"b":"Gen","x":{"1:1":[["Ps.90.2",62],["John.1.1",300]]}}` — targets as OSIS
 `Book.ch.v` or `Book.ch.v-Book.ch.v` range, OT targets in MT numbering, sorted
