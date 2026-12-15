@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Hebrew:wght@400;600&family=Noto+Sans+Syriac&family=Noto+Serif:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/lexica.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#8a4b16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%D7%90%3C/text%3E%3C/svg%3E">
@@ -30,6 +31,7 @@
   <div class="top-right">
     <div class="modesw" role="group" aria-label="Interface mode"><button data-mode="simple" title="Plain-language search and a clean screen">Simple</button><button data-mode="advanced" title="Grammatical search, manuscripts, statistics and every tool">Advanced</button></div>
     <button id="tourBtn" title="Guided tour of every feature">▶ Tour</button>
+    <button id="lexicaBtn" data-open-lexica title="Lexica: dictionaries, paradigms and transliteration (d)">Lexica</button>
     <a id="guideBtn" class="btnlink" href="guide.html" title="Step-by-step guide">Guide</a>
     <button id="settingsBtn" class="icon" title="Display settings">⚙</button>
     <button id="helpBtn" class="icon" title="Help and search syntax">?</button>
@@ -102,6 +104,7 @@
 <script src="js/text.js"></script>
 <script src="js/morph.js"></script>
 <script src="js/glossary.js"></script>
+<script src="js/lexica.js"></script>
 <script src="js/app.js"></script>
 <script src="js/tour.js"></script>
 <script>document.getElementById('tourBtn').onclick = () => window.Tour && Tour.start();</script>

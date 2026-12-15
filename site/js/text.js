@@ -200,7 +200,7 @@
 
   /* ---------- Greek ---------- */
   const GR = { α: 'a', β: 'b', γ: 'g', δ: 'd', ε: 'e', ζ: 'z', η: 'ē', θ: 'th', ι: 'i', κ: 'k', λ: 'l', μ: 'm', ν: 'n', ξ: 'x', ο: 'o', π: 'p', ρ: 'r', σ: 's', ς: 's', τ: 't', υ: 'y', φ: 'ph', χ: 'ch', ψ: 'ps', ω: 'ō' };
-  function translitGrkWord(w) {
+  function translitGrkWord(w, simple) {
     const d = w.normalize('NFD');
     let out = '', rough = false, upperFirst = false;
     const base = [];
@@ -220,15 +220,18 @@
       out += GR[c] !== undefined ? GR[c] : c;
     }
     if (rough) out = 'h' + out;
+    if (simple) out = out.replace(/ē/g, 'e').replace(/ō/g, 'o').replace(/y/g, 'u');
     if (upperFirst) out = out.charAt(0).toUpperCase() + out.slice(1);
     return out;
   }
-  function translitGrk(text) { return text.split(/(\s+)/).map(p => (/\S/.test(p) ? translitGrkWord(p) : p)).join(''); }
+  function translitGrk(text, simple) { return text.split(/(\s+)/).map(p => (/\S/.test(p) ? translitGrkWord(p, simple) : p)).join(''); }
 
   /* ---------- Syriac ---------- */
   const SY = { 'ܐ': 'ʾ', 'ܒ': 'b', 'ܓ': 'g', 'ܕ': 'd', 'ܗ': 'h', 'ܘ': 'w', 'ܙ': 'z', 'ܚ': 'ḥ', 'ܛ': 'ṭ', 'ܝ': 'y', 'ܟ': 'k', 'ܠ': 'l', 'ܡ': 'm', 'ܢ': 'n', 'ܣ': 's', 'ܥ': 'ʿ', 'ܦ': 'p', 'ܨ': 'ṣ', 'ܩ': 'q', 'ܪ': 'r', 'ܫ': 'š', 'ܬ': 't', 'ܖ': 'r', 'ܤ': 's' };
   const SYV = { 'ܰ': 'a', 'ܱ': 'a', 'ܲ': 'a', 'ܳ': 'ā', 'ܴ': 'ā', 'ܵ': 'ā', 'ܶ': 'e', 'ܷ': 'e', 'ܸ': 'ē', 'ܹ': 'ē', 'ܺ': 'i', 'ܻ': 'i', 'ܼ': 'i', 'ܽ': 'u', 'ܾ': 'u', 'ܿ': 'o' };
-  function translitSyr(text) {
+  const SY_SIMPLE = { 'ʾ': '', 'ʿ': "'", 'ḥ': 'h', 'ṭ': 't', 'ṣ': 'ts', 'š': 'sh', 'ā': 'a', 'ē': 'e' };
+  function translitSyr(text, simple) {
+    if (simple) return translitSyr(text).replace(/[ʾʿḥṭṣšāē]/g, c => SY_SIMPLE[c]);
     let out = '';
     for (const ch of text) {
       if (SY[ch]) out += SY[ch];
@@ -242,8 +245,8 @@
 
   function translit(text, script, simple, morph) {
     if (script === 'hebrew') return translitHeb(text, simple, morph ? [morph] : null);
-    if (script === 'greek') return translitGrk(text);
-    if (script === 'syriac') return translitSyr(text);
+    if (script === 'greek') return translitGrk(text, simple);
+    if (script === 'syriac') return translitSyr(text, simple);
     return text;
   }
 

@@ -51,6 +51,14 @@ biblical research. It's a personal, non-commercial alternative to commercial Bib
 - **Passage tools**: vocabulary lists for any range of chapters, with a frequency filter.
 - **Transliteration** (academic or simple) for Hebrew, Aramaic, Greek and Syriac. It can be shown
   under the text or instead of it.
+- **Lexica** (header button or `d`): dictionaries, paradigms and transliteration for Biblical Hebrew,
+  Biblical Aramaic, Greek, Latin, Targumic Aramaic and Syriac. Look up any inflected form (forms are
+  analysed: Latin through a port of Whitaker's Words, Greek/Syriac/Aramaic from the tagged corpora
+  and Jastrow), a headword or an English meaning, or browse letter by letter. Paradigm tables give
+  reference charts plus every form attested in the Bible; Latin tables are generated for any word.
+  A converter transliterates Hebrew, Aramaic, Greek and Syriac (SBL academic or simple) and back.
+  Every word of the Targum, Peshitta and Vulgate in the reader is clickable, with a quick card and
+  interlinear glosses. Each dictionary loads one letter or chunk at a time.
 - Light, sepia and dark themes; adjustable Hebrew size; you can turn accents and vowels off;
   an on-screen Hebrew keyboard; keyboard shortcuts (`/`, `j`/`k`, `[`/`]`, `w`, `p`, `l`, `x`, `?`).
   It works offline (PWA) for the texts you've already opened.
@@ -78,7 +86,19 @@ site as a whole is for non-commercial use.
 | World English Bible, Clementine Vulgate, Douay-Rheims | [seven1m/open-bibles](https://github.com/seven1m/open-bibles) | Public domain |
 | KJV (1769), ASV (1901), Young's Literal, Darby, Berean Standard Bible, Rotherham, Geneva 1599, Webster, Bible in Basic English, Wycliffe | [scrollmapper/bible_databases](https://github.com/scrollmapper/bible_databases) (built by `build/build_english.py`) | Public domain (BSB dedicated 2023; BBE public domain in the US) |
 | Brenton's Septuagint in English (updated by Adam Boyd) | [curran-gehring/modern-brenton-septuagint](https://github.com/curran-gehring/modern-brenton-septuagint) `data/source/usfm` | Public domain / CC0 |
+| Greek lexica: Liddell–Scott–Jones; Latin: Lewis & Short | [PerseusDL/lexica](https://github.com/PerseusDL/lexica) | CC BY-SA 4.0 |
+| Abbott-Smith, *Manual Greek Lexicon of the NT* | [translatable-exegetical-tools/Abbott-Smith](https://github.com/translatable-exegetical-tools/Abbott-Smith) | Public domain |
+| Dodson Greek lexicon | [biblicalhumanities/Dodson-Greek-Lexicon](https://github.com/biblicalhumanities/Dodson-Greek-Lexicon) | Public domain |
+| Latin morphology (stems, endings) | [Whitaker's Words](https://github.com/mk270/whitakers-words) | Free for any use |
+| Jastrow, *Dictionary of the Targumim* | Sefaria database export (`lexicon_entry`) | Public domain |
+| Syriac lexemes, glosses, morphology | [ETCBC/syriac](https://github.com/ETCBC/syriac), [ETCBC/peshitta](https://github.com/ETCBC/peshitta) | CC BY-NC 4.0 |
+| Syriac lexicon (SEDRA III) | George A. Kiraz, via [ETCBC/linksyr](https://github.com/ETCBC/linksyr) | Personal/academic non-profit use, with acknowledgement (below) |
 | Cross references | [OpenBible.info](https://www.openbible.info/labs/cross-references/) | CC BY 4.0 |
+
+This work makes use of the Syriac Electronic Data Retrieval Archive (SEDRA) by George A. Kiraz,
+distributed by the Syriac Computing Institute. SEDRA's terms allow personal and academic non-profit
+use and ask that altered versions of its files not be redistributed. The site ships only derived
+indexes (headwords, meanings and forms reshaped into its own JSON), not the SEDRA files.
 
 **Not included**
 - **AlHatorah BDB:** we couldn't find an openly licensed download of AlHatorah's BDB edition. The
@@ -115,6 +135,8 @@ python build/build_glosses.py TBESH.txt   # Hebrew glosses from STEPBible TBESH 
 python build/build_versions.py    # lxx, syr, vul, web, dra, jps, tg, tgpj, tgen, tgpjen (needs text-fabric)
 python build/build_apparatus.py   # mam, sp, dss, xref
 python build/build_meta.py        # corpora.json, structure.json
+
+python build/build_lexica.py --dl ../dl   # lexica/ (hbo, arc, grc, lat, tmr, syc); see build/LEXICA_SOURCES.md
 ```
 
 `build/fetch_sefaria.py` downloads the Targum and JPS files from Sefaria's public export bucket.

@@ -65,3 +65,20 @@ attached to the surface form, as the source has it.
 `{"b":"Gen","x":{"1:1":[["Ps.90.2",62],["John.1.1",300]]}}` — targets as OSIS
 `Book.ch.v` or `Book.ch.v-Book.ch.v` range, OT targets in MT numbering, sorted
 by votes desc, keep votes >= 3 (and at most 25 per verse).
+
+## Lexica: `site/data/lexica/`
+
+`index.json` lists the languages. Each language `<lang>` (hbo, arc, grc, lat, tmr, syc) has:
+
+- `meta.json`: name, script, direction, font, sources, entry count `n`, `letters` (`[label, count]`
+  in browse order), `chunks` (first entry id of each entry chunk), `formBuckets`, `paraBucket`.
+- `list/<n>.json`: browse list for letter n, rows `[id, headword, gloss, ...extra]`
+  (hbo/arc extra: lemma key, BDB id, count, part of speech, transliteration).
+- `e/<n>.json`: entries `{id: [headword, gloss, html, ...extra]}`, about 90 KB per chunk, by id range.
+- `f/<key>.json`: form index for words whose normalized key starts with `<key>`:
+  `{form: analyses}`; an analysis is `[entryId, parse]` (Latin uniques: `[-1, analysis, meaning]`).
+- `p/<bucket>.json`: attested paradigms, `{id: [[form, parse, count], ...]}` (Latin: stems,
+  declension/conjugation and attested form counts; bucket = id // 250, for hbo/arc the digits of the
+  OSHB lemma key // 250).
+- `lat/inflects.json`: Whitaker endings `[pos, which, var, features, key, ending, freq]` used by
+  the in-browser Latin table generator.
