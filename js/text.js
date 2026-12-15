@@ -57,23 +57,46 @@
   };
   const BGDKPT = 'בגדכךפףת';
 
+  // Accents that sit on a fixed letter rather than on the stressed syllable (pre-/postpositive)
+  const NON_STRESS = /[\u0592\u0599\u05A0\u05A9\u05AE]/;
+  /** Letter clusters with their points. acc: carries a stress-marking accent; met: meteg/silluq. */
   function clusters(word) {
     const out = [];
-    for (const ch of word) {
-      if (/[א-ת]/.test(ch)) out.push({ c: ch, m: '' });
-      else if (/[ְ-ׇ]/.test(ch) && out.length) out[out.length - 1].m += ch;
+    for (const ch of word.normalize('NFD')) {
+      if (/[א-ת]/.test(ch)) out.push({ c: ch, m: '', acc: false, met: false });
+      else if (!out.length) continue;
+      else if (ch === '\u05BD') out[out.length - 1].met = true;
+      else if (/[\u0591-\u05AF]/.test(ch)) { if (!NON_STRESS.test(ch)) out[out.length - 1].acc = true; }
+      else if (/[ְ-ׇ]/.test(ch)) out[out.length - 1].m += ch;
     }
     return out;
   }
+  /** Qal perfect / weqatal 3fs or 3cp (šāmərâ, šāmərû): the one common pattern where an unaccented
+      qamets before shewa is long and the shewa vocal. */
+  const LONG_QAMETS_MORPH = /(^|\/)A?Vq[pq]3[fc]/;
 
-  function translitHebWord(word, simple) {
+  /** morph: OSHB code of the word (optional); proclitic: the word is joined by maqqef to the next. */
+  function translitHebWord(word, simple, morph, proclitic) {
     const k = simple ? 1 : 0;
     const bare = word.replace(/[\u0591-\u05C7\/]/g, '');
     if (bare === 'יהוה' || bare.endsWith('יהוה') && bare.length <= 6) {
       const pre = bare.length > 4 ? translitHebWord(word.replace(/\/?י[\u0591-\u05C7]*ה[\u0591-\u05C7]*ו[\u0591-\u05C7]*ה[\u0591-\u05C7]*$/, ''), simple) : '';
       return pre + (simple ? 'YHWH' : 'YHWH');
     }
-    const cl = clusters(stripHebAccents(word.replace(/\//g, '')).replace(/ֽ/g, ''));
+    const cl = clusters(word.replace(/\//g, ''));
+    // first letter of the stem, after prefixes that OSHB marks with '/' (וּ/בְ/...)
+    const pre = word.lastIndexOf('/') >= 0 && !/\//.test(word.slice(word.lastIndexOf('/') + 1, word.lastIndexOf('/') + 2)) ? word.slice(0, word.search(/\/(?=[^/]*$)/)) : '';
+    let stem0 = (pre.match(/[א-ת]/g) || []).length;
+    // a '/' can also separate a suffix (רָחְבָּ/הּ): the stem starts after the last prefix, i.e. after
+    // the morph's prefix segments
+    let stemEnd = cl.length - 1;
+    if (morph) {
+      const segs = morph.split('/'); const np = segs.findIndex(x => /^A?[VNA]/.test(x)); const parts = word.split('/');
+      const len = a => a.join('').replace(/[^א-ת]/g, '').length;
+      if (np >= 0 && parts.length === segs.length) { stem0 = len(parts.slice(0, np)); stemEnd = len(parts.slice(0, np + 1)) - 1; } else stem0 = 0;
+    }
+    // last cluster that carries a full vowel (for qamets before maqqef: כָּל־ = kol)
+    let lastV = -1; cl.forEach((x, j) => { if (/[\u05B4-\u05BB\u05C7]/.test(x.m)) lastV = j; });
     let s = '';
     let prevVowel = null; // last vowel char written (for shewa/matres)
     for (let i = 0; i < cl.length; i++) {
@@ -110,23 +133,26 @@
       // consonant
       let cons;
       if (c === 'ש') cons = m.includes('ׂ') ? (k ? 's' : 'ś') : CONS[c][k];
-      else if (BGDKPT.includes(c) && !dag && i > 0 && prevVowel) cons = SPIRANT[c][k];
+      else if (BGDKPT.includes(c) && !dag && i > 0) cons = SPIRANT[c][k];
       else cons = CONS[c][k];
       if (simple && (c === 'א' || c === 'ע') && (i === 0 || isLast)) cons = '';
       // furtive patah
       if (isLast && m.includes('ַ') && 'חעה'.includes(c) && i > 0) { s += 'a' + cons; prevVowel = 'a'; continue; }
-      const gem = dag && i > 0 && prevVowel && !BGDKPT.includes(c) || (dag && i > 0 && prevVowel && BGDKPT.includes(c));
+      const mappiq = c === 'ה' && dag && isLast;
+      const gem = !mappiq && dag && i > 0 && prevVowel && !BGDKPT.includes(c) || (dag && i > 0 && prevVowel && BGDKPT.includes(c));
       s += gem ? cons + cons : cons;
       if (vowel) {
         if (vowel === 'ְ') {
           // vocal shewa: word-initial, after long vowel, under geminated consonant, or second of two shewas
           const prevShewa = i > 0 && cl[i - 1].m.includes('ְ');
-          const vocal = !isLast && (i === 0 || gem || prevShewa || (prevVowel && /[āēōîêôû]/.test(prevVowel) && i > 0 && !cl[i - 1].m.includes('ְ')));
-          if (vocal) { s += V[vowel][k]; prevVowel = null; }
-          else prevVowel = null;
+          // a shewa after a stressed long vowel closes the syllable (לָ֑יְלָה laylâ); after meteg it is vocal
+          const afterStress = i > 0 && cl[i - 1].acc && !cl[i - 1].met;
+          const vocal = !isLast && (i === 0 || gem || prevShewa || (!afterStress && prevVowel && /[āēōîêôû]/.test(prevVowel) && i > 0 && !cl[i - 1].m.includes('ְ')));
+          prevVowel = null;
+          if (vocal) s += V[vowel][k];
         } else {
           let v = V[vowel][k];
-          // qamets in closed unstressed syllable ~ qamets hatuf: heuristic -> keep ā (academic convention)
+          if (vowel === 'ָ' && qametsHatuf(cl, i, morph, proclitic, lastV, stem0, stemEnd)) v = 'o';
           s += v; prevVowel = v;
         }
       } else prevVowel = null;
@@ -135,8 +161,36 @@
     return s;
   }
 
-  function translitHeb(text, simple) {
-    return text.split(/(\s+|־)/).map(p => (/[א-ת]/.test(p) ? translitHebWord(p, simple) : (p === '־' ? '-' : p.replace(/[׃׀]/g, m => (m === '׃' ? '.' : '|'))))).join('');
+  /** Is the qamets of cluster i a qamets hatuf (short o)? It is when it stands in a closed,
+      unstressed syllable: no accent or meteg on it, and the next letter has a silent shewa
+      (חָכְמָה ḥoḵmâ, קָדְשׁוֹ qoḏšô) or it is the last vowel of a word joined by maqqef (כָּל־ kol).
+      Without the word's parsing we can't tell חָכְמָה from שָׁמְרָה, so we keep ā then. */
+  function qametsHatuf(cl, i, morph, proclitic, lastV, stem0 = 0, stemEnd = cl.length - 1) {
+    const x = cl[i], nx = cl[i + 1];
+    if (x.acc || x.met) return false;
+    if (proclitic && i === lastV && nx && !/[\u05B0-\u05BB\u05C7]/.test(nx.m) && !'אה'.includes(nx.c) && i + 1 === cl.length - 1) return true;
+    if (!morph || !nx || i + 1 === cl.length - 1) return false;
+    if (!nx.m.includes('ְ') || nx.m.includes('ּ') && !BGDKPT.includes(nx.c)) return false;
+    const seg = morph.split('/').find(m => /^A?[VNA]/.test(m)) || '';
+    // qal perfect 3fs/3cp (šāmərû) keeps a long ā; qal infinitives and imperatives are qoṭl (ʾăḵolḵā, šomrēnî)
+    if (LONG_QAMETS_MORPH.test(seg)) return false;
+    if (/^A?Vq[cv]/.test(seg)) return true;
+    // elsewhere, qoṭl- bases (ḥoḵmâ, ʾoznê, hošlaḵ, qoḏšô) have the qamets on the stem's first letter and
+    // another stem letter after the shewa; otherwise (yāḏəḵā, dəḇārəḵā, naḥălāṯəḵā) it is a long ā
+    return i === stem0 && i + 1 < stemEnd;
+  }
+
+  /** morphs: optional OSHB code per word (same order as the words in text) */
+  function translitHeb(text, simple, morphs) {
+    const parts = text.split(/(\s+|־)/);
+    let wi = 0;
+    return parts.map((p, j) => {
+      if (/[א-ת]/.test(p)) {
+        const m = morphs ? morphs[wi] : null; wi++;
+        return translitHebWord(p, simple, m, parts[j + 1] === '־');
+      }
+      return p === '־' ? '-' : p.replace(/[׃׀]/g, m => (m === '׃' ? '.' : '|'));
+    }).join('');
   }
 
   /* ---------- Greek ---------- */
@@ -181,8 +235,8 @@
     return out;
   }
 
-  function translit(text, script, simple) {
-    if (script === 'hebrew') return translitHeb(text, simple);
+  function translit(text, script, simple, morph) {
+    if (script === 'hebrew') return translitHeb(text, simple, morph ? [morph] : null);
     if (script === 'greek') return translitGrk(text);
     if (script === 'syriac') return translitSyr(text);
     return text;
