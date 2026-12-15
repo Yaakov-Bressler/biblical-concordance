@@ -1,0 +1,67 @@
+# Data format (site/data)
+
+Everything the site loads is static JSON under `site/data/`, written compact
+(`json.dump(..., ensure_ascii=False, separators=(',', ':'))`). Data is split per
+corpus and per book so the browser only fetches what it needs.
+
+## Book ids
+`build/books.py` holds the canonical MT book list (`BOOKS`, OSIS ids such as
+`Gen`, `1Sam`, `Ps`) and code maps for each source. A book that has an MT
+counterpart is always stored under its MT OSIS id. Books with no MT
+counterpart (LXX deuterocanon, NT) use their own id (e.g. `Sir`, `1Macc`,
+`Matt`).
+
+## Versification
+Every book with an MT counterpart is stored in **MT (Hebrew) versification**,
+so parallels line up by key. Convert where needed:
+- English-numbered texts (WEB, Douay-Rheims, Vulgate outside Psalms, OpenBible
+  cross-refs): use `src/morphhb/wlc/VerseMap.xml` (wlc <-> kjv pairs; only the
+  differing verses are listed; `type="partial"` means part of a verse).
+- LXX and Vulgate Psalms: LXX numbering -> MT: Ps 1-8 same; LXX 9:1-21 = MT
+  9:1-21, LXX 9:22-39 = MT 10:1-18; LXX 10-112 = MT 11-113; LXX 113:1-8 = MT
+  114; LXX 113:9-26 = MT 115:1-18; LXX 114 = MT 116:1-9; LXX 115 = MT
+  116:10-19; LXX 116-145 = MT 117-146; LXX 146 = MT 147:1-11; LXX 147 = MT
+  147:12-20; 148-150 same. LXX Ps 151 has no MT counterpart (book `Ps151`).
+  Verse numbers inside a psalm are kept as the source has them.
+- Where a source's own reference differs from the MT key, record it in `orig`.
+- Where no mapping is known (e.g. LXX Jeremiah order), keep the source's own
+  chapter:verse and say so in `notes` in the manifest.
+
+## Corpus manifest: `site/data/<corpus>/index.json`
+```json
+{"id":"vul","name":"Vulgate (Clementine)","lang":"la","dir":"ltr","script":"latin",
+ "kind":"text",            // "text" | "morph" | "apparatus" | "xref"
+ "books":[{"id":"Gen","name":"Genesis","mt":"Gen","verses":1533}],
+ "license":"Public Domain","source":"https://github.com/seven1m/open-bibles",
+ "attribution":"...", "notes":"..."}
+```
+`books` is in canonical order (MT books first in `BOOKS` order, then others).
+
+## Plain text corpus: `site/data/<corpus>/<Book>.json`
+```json
+{"b":"Gen","v":{"1:1":"In principio creavit Deus...","1:2":"..."},"orig":{"32:1":"31:55"}}
+```
+Keys `"chapter:verse"` in reading order. Text is plain Unicode: strip HTML,
+footnote markers and editorial brackets, collapse whitespace. Keep vowel
+points and accents in Hebrew/Aramaic.
+
+## Morphologically tagged corpus (LXX)
+`site/data/lxx/<Book>.json`:
+```json
+{"b":"Gen","v":{"1:1":[["ἐν",17,"P"],["ἀρχῇ",210,"N.DSF"]]},"orig":{}}
+```
+Each word is `[surface, lemmaIndex, morphCode]`. `site/data/lxx/lemmas.json`
+is `[[lemma, gloss, strongs], ...]` indexed by `lemmaIndex`. Punctuation stays
+attached to the surface form, as the source has it.
+
+## Apparatus corpora
+- `mam`: `{"b":..,"v":{"1:1":"text"},"notes":{"1:1":[["x-slh-word","note text"]]},"kq":{"1:1":[["ketiv","qere"]]}}`
+- `sp` (Samaritan Pentateuch): plain text corpus format, consonantal text;
+  optional `"var":{"1:1":["variant note", ...]}`.
+- `dss`: `{"b":..,"v":{"1:1":[["1QIsaa","consonantal text"],["4Q55","..."]]}}`
+  (one entry per scroll that preserves any part of the verse, words in order).
+
+## Cross references: `site/data/xref/<Book>.json`
+`{"b":"Gen","x":{"1:1":[["Ps.90.2",62],["John.1.1",300]]}}` — targets as OSIS
+`Book.ch.v` or `Book.ch.v-Book.ch.v` range, OT targets in MT numbering, sorted
+by votes desc, keep votes >= 3 (and at most 25 per verse).
