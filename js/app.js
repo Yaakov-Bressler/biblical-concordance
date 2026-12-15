@@ -9,7 +9,7 @@ const DATA = 'data/';
 /* ---------------- settings ---------------- */
 const DEFAULTS = {
   translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
-  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true,
+  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, dssRecon: false,
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
 const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
@@ -229,6 +229,33 @@ function parseOsis(s) {
 }
 
 /* ---------------- search ---------------- */
+/** Query text as HTML with right-to-left runs isolated, so "lemma:דבר ~3" doesn't get reordered. */
+function qHTML(q) { return esc(q).replace(/[\u0590-\u05FF\u0700-\u074F]+(?:[\s־]+[\u0590-\u05FF\u0700-\u074F]+)*/g, m => `<bdi>${m}</bdi>`); }
+const FIELD_NAMES = { word: 'form', lemma: 'lemma', root: 'root', gloss: 'gloss', pos: 'part of speech', stem: 'stem', form: 'verb form', person: 'person', gender: 'gender', number: 'number', state: 'state', pgn: 'PGN', suffix: 'suffix', prefix: 'prefix', lang: 'language', freq: 'lemma frequency', morph: 'morph code', strong: 'Strong\'s', tense: 'tense', voice: 'voice', mood: 'mood', case: 'case' };
+/** Plain-language reading of the parsed query, plus a hint for the most common slip:
+    field conditions separated by spaces are separate, consecutive words. */
+function renderPlan(plan, q) {
+  const el = $('#qplan');
+  if (!plan || !plan.length) { el.hidden = true; return; }
+  const cond = c => {
+    const v = c.vals.join(' or ');
+    if (/^=\d+$/.test(c.vals[0] || '')) return `${c.neg ? 'not ' : ''}same ${c.key} as word ${c.vals[0].slice(1)}`;
+    return `${c.neg ? 'not ' : ''}${FIELD_NAMES[c.key] || c.key} <b>${qHTML(v)}</b>`;
+  };
+  const parts = plan.map((t, i) => {
+    const g = !i ? '' : t.gap && t.gap.any ? ' · anywhere in the same verse: ' : t.gap && t.gap.max > 1 ? ` · within ${t.gap.max} words after: ` : ' · then the next word: ';
+    return `${g}<span class="qw">word ${i + 1}: ${t.conds.map(cond).join(' + ')}</span>`;
+  }).join('');
+  let hint = '';
+  // top-level, space-separated terms that are all field conditions (no brackets, quotes or operators)
+  if (plan.length > 1 && !/[\[\]"&~]/.test(q) && q.trim().split(/\s+/).every(x => /^!?[a-z]+:/i.test(x))) {
+    const one = '[' + q.trim().split(/\s+/).join(' ') + ']';
+    hint = ` <span class="qhint">These are ${plan.length} words in a row. For one word that meets every condition, search <a data-q="${esc(one)}">${qHTML(one)}</a>.</span>`;
+  }
+  el.innerHTML = `<span class="muted">Searching for</span> ${parts}${hint}`;
+  el.hidden = false;
+  const a = $('[data-q]', el); if (a) a.onclick = () => runSearch(ST.corpus, a.dataset.q);
+}
 const statusEl = $('#status');
 function setStatus(html) { statusEl.innerHTML = html; }
 async function runSearch(corpus, q, opts = {}) {
@@ -243,11 +270,13 @@ async function runSearch(corpus, q, opts = {}) {
   $('#welcome') && ($('#welcome').hidden = true);
   const t0 = performance.now();
   try {
-    const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope) }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
-    if (res.error) { $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); return; }
+    const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope), recon: S.dssRecon }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
+    if (res.error) { $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); $('#qplan').hidden = true; return; }
     ST.sid = res.sid; ST.res = res; ST.sort = 'canon'; $('#sortSel').value = 'canon';
+    renderPlan(res.plan, ST.q);
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s`);
+    const rn = res.reconSkipped ? ` · <span title="Words the editors wholly reconstructed are not searched. Change this under Settings (⚙).">${res.reconSkipped.toLocaleString()} reconstructed matches left out</span>` : '';
+    setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s${rn}`);
     renderResults();
   } catch (err) {
     $('#resultsBody').innerHTML = `<div class="err">${esc(err.message)}</div>`; setStatus('');
@@ -469,19 +498,45 @@ function lcs(a, b) {
   while (i < n && j < m) { if (a[i] === b[j]) { pairs.push([i, j]); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
   return pairs;
 }
-/** Compare witness text (display tokens) against base consonantal words; returns html with classes */
+/** Split witness text into tokens, tracking which letters editors reconstructed ([ ]).
+    Each token: { t: display text, r: 0 preserved | 1 partly reconstructed | 2 wholly reconstructed } */
+function witTokens(text) {
+  const out = []; let inBr = false;
+  for (const raw of (text || '').split(/\s+/).filter(Boolean)) {
+    // expand maqqef-joined tokens
+    for (const t of raw.split(/(?<=־)/)) {
+      let pres = 0, rec = 0, mask = '';
+      for (const ch of t) {
+        if (ch === '[') inBr = true; else if (ch === ']') inBr = false;
+        else if (/[\u05D0-\u05EA]/.test(ch)) { if (inBr) { rec++; mask += '\u0001'; } else { pres++; mask += ch; } }
+      }
+      out.push({ t, mask, r: !rec ? 0 : pres ? 1 : 2 });
+    }
+  }
+  return out;
+}
+/** Do the preserved letters of a partly reconstructed token fit `word`? `mask` has the
+    preserved letters, with \u0001 for each reconstructed one. */
+function survivesIn(mask, word) {
+  const re = '^' + mask.split(/\u0001+/).map(x => Txt.hebCons(x)).join('.*') + '$';
+  return new RegExp(re).test(word);
+}
+/** Compare witness text (display tokens) against base consonantal words; returns html with classes.
+    Text an editor reconstructed is never counted as a variant, and MT words that fall where the
+    manuscript is broken (before the first or after the last preserved word, or between
+    reconstructed words) are reported as "not preserved", not as minuses. */
 function diffHTML(baseWords, witText, opts = {}) {
-  const disp = (witText || '').split(/\s+/).filter(Boolean);
-  // expand maqqef-joined tokens
-  const toks = [];
-  disp.forEach(t => t.split(/(?<=־)/).forEach(x => toks.push(x)));
-  const norm = toks.map(t => Txt.hebCons(t.replace(/[\[\]]/g, '')));
-  const recon = toks.map(t => /^\[[^\]]*\]$/.test(t) || (/^\[/.test(t) && !/\]/.test(t)));
+  const wt = witTokens(witText);
+  const toks = wt.map(x => x.t);
+  const norm = toks.map(t => Txt.hebCons(t.replace(/[\[\]{}]/g, '')));
+  const recon = wt.map(x => x.r === 2);
   const pairs = lcs(baseWords, norm);
   const matchedW = new Set(pairs.map(p => p[1])), matchedB = new Set(pairs.map(p => p[0]));
   // pair unmatched runs between anchors
   const cls = new Array(toks.length).fill('');
-  const omitted = [];
+  const omitted = [], lacuna = [];
+  const firstP = wt.findIndex(x => x.r < 2);
+  let lastP = -1; wt.forEach((x, j) => { if (x.r < 2) lastP = j; });
   const anchors = [[-1, -1], ...pairs, [baseWords.length, toks.length]];
   for (let a = 0; a < anchors.length - 1; a++) {
     const [b0, w0] = anchors[a], [b1, w1] = anchors[a + 1];
@@ -490,17 +545,24 @@ function diffHTML(baseWords, witText, opts = {}) {
     for (let j = w0 + 1; j < w1; j++) if (!matchedW.has(j)) ws.push(j);
     ws.forEach((j, k) => {
       if (!norm[j]) return;
+      // a partly reconstructed word whose surviving letters fit the MT word is not evidence of a variant
+      if (k < bs.length && wt[j].r === 1 && survivesIn(wt[j].mask, baseWords[bs[k]])) return;
       if (k < bs.length) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bs[k]]) ? 'd-orth' : 'd-chg';
       else cls[j] = 'd-add';
     });
-    bs.slice(ws.length).forEach(i => omitted.push(i));
+    // MT words with no counterpart: a real minus only if the manuscript is preserved on both sides
+    const leftOk = w0 >= 0 && w0 < toks.length && !recon[w0] && w0 >= firstP;
+    const rightOk = w1 < toks.length && !recon[w1] && w1 <= lastP;
+    bs.slice(ws.length).forEach(i => (firstP >= 0 && leftOk && rightOk ? omitted : lacuna).push(i));
   }
   const html = toks.map((t, j) => {
-    const c = recon[j] ? 'muted' : cls[j];
-    return c ? `<span class="${c}" ${cls[j] === 'd-chg' ? 'title="differs from MT"' : cls[j] === 'd-orth' ? 'title="spelling only (matres lectionis)"' : cls[j] === 'd-add' ? 'title="plus against MT"' : ''}>${esc(t)}</span>` : esc(t);
+    const c = recon[j] ? 'recon' : cls[j];
+    const title = recon[j] ? 'reconstructed by the editors (not counted)' : cls[j] === 'd-chg' ? 'differs from MT' : cls[j] === 'd-orth' ? 'spelling only (matres lectionis)' : cls[j] === 'd-add' ? 'plus against MT' : '';
+    return c ? `<span class="${c}"${title ? ` title="${title}"` : ''}>${esc(t)}</span>` : esc(t);
   }).join(' ');
   const counted = cls.filter((c, j) => c && !recon[j]);
-  return { html, omitted, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
+  const nPres = wt.filter(x => x.r < 2).length;
+  return { html, omitted, lacuna, nPres, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
 }
 async function renderWitnesses(body) {
   const { b, c, v } = ST.ref;
@@ -517,7 +579,7 @@ async function renderWitnesses(body) {
   const qereText = heb.map(w => (w[3] && w[3].q ? w[3].q[0] : w[0]).replace(/\//g, '')).join(' ');
   const row = (sig, sub, html, cls = 'he', dir = 'rtl') => `<div class="row"><div class="sig">${sig}${sub ? `<small>${sub}</small>` : ''}</div><div class="txt ${cls}" dir="${dir}">${html}</div></div>`;
   let out = `<div class="wit"><div class="chapter-head" style="padding:0 0 8px"><h2>${esc(refStr(b, k))} · textual witnesses</h2><span class="spacer"></span><label class="muted"><input type="checkbox" id="orthChk" ${S.ortho ? 'checked' : ''}> mark spelling-only differences separately</label></div>
-  <div class="legend muted"><span class="d-chg">different word</span><span class="d-add">plus</span><span class="d-del">minus</span><span class="d-orth">spelling only</span><span class="muted">[ ] reconstructed</span></div>`;
+  <div class="legend muted"><span class="d-chg">different word</span><span class="d-add">plus</span><span class="d-del">minus</span><span class="d-orth">spelling only</span><span class="recon">[ ] reconstructed (not counted)</span></div>`;
   out += row('MT (WLC)', 'Leningrad Codex', joinHeb(heb));
   const kq = heb.filter(w => w[3] && w[3].q);
   if (kq.length) out += row('Ketiv / Qere', '', kq.map(w => `<span class="ketiv">${esc(Txt.stripHebAll(w[0].replace(/\//g, '')))}</span> → <b>${esc(hebSurface(w[3].q[0]))}</b>`).join(' · '));
@@ -540,7 +602,10 @@ async function renderWitnesses(body) {
   const wrow = (sig, sub, text) => {
     const d = diffHTML(base, text, { ortho: S.ortho });
     const om = d.omitted.length ? ` <span class="d-del" title="MT words absent here">−${esc(d.omitted.map(i => base[i]).join(' '))}</span>` : '';
-    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${d.nOrth} spelling</span>` : '');
+    const parts = [d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean);
+    if (d.lacuna.length) parts.push(`${d.lacuna.length} of ${base.length} MT words in lacuna`);
+    if (!d.nPres) parts.unshift('wholly reconstructed');
+    const summary = parts.length ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${parts.join(', ')}</span>` : '';
     return row(sig, sub, d.html + om + summary);
   };
   if (D.sp && D.sp.v[k]) out += wrow('Samaritan Pent.', 'Tal & Florentin', D.sp.v[k]) + (D.sp.var && D.sp.var[k] ? row('', 'SP edition notes', `<ul class="notes">${D.sp.var[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : '');
@@ -695,7 +760,7 @@ async function renderTools(body) {
       const texts = wit === 'dss' ? val : [['SP', val]];
       for (const [sig, t] of texts) {
         const d = diffHTML(base, t, { ortho: true });
-        const real = d.nChg + d.nAdd + (wit === 'dss' ? 0 : d.omitted.length);
+        const real = d.nChg + d.nAdd + d.omitted.length;
         if (real || (!ign && d.nOrth)) out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">${esc(sig)}</b> <span class="he" style="font-size:1em">${d.html}</span></div>`);
       }
     }
@@ -859,12 +924,15 @@ function openSettings(btn) {
     <label><input type="checkbox" id="sPa"> show parsing codes / labels</label>
     <label>concordance context <input type="number" id="sCx" min="2" max="20" style="width:4em"> words</label>
     <label>translation under verses <select id="sTv">${trOpts}</select></label>
-    <label>theme <select id="sTh"><option value="light">light</option><option value="sepia">sepia</option><option value="dark">dark</option></select></label>`;
+    <label>theme <select id="sTh"><option value="light">light</option><option value="sepia">sepia</option><option value="dark">dark</option></select></label>
+    <h4>Dead Sea Scrolls</h4>
+    <label><input type="checkbox" id="sRc"> search words the editors wholly reconstructed [ ]</label>`;
   $('#sTr').value = S.translit; $('#sTs').value = S.tstyle; $('#sAc').checked = S.accents; $('#sVo').checked = S.vowels; $('#sFs').value = S.hfs;
-  $('#sIl').checked = S.interlinear; $('#sPa').checked = S.showParse; $('#sCx').value = S.ctx; $('#sTh').value = S.theme;
+  $('#sIl').checked = S.interlinear; $('#sPa').checked = S.showParse; $('#sCx').value = S.ctx; $('#sTh').value = S.theme; $('#sRc').checked = S.dssRecon;
   const upd = () => {
     Object.assign(S, { translit: $('#sTr').value, tstyle: $('#sTs').value, accents: $('#sAc').checked, vowels: $('#sVo').checked, hfs: +$('#sFs').value, interlinear: $('#sIl').checked, showParse: $('#sPa').checked, ctx: +$('#sCx').value || 7, trans: $('#sTv').value, theme: $('#sTh').value });
-    saveS(); applySettings(); renderReader(); if (ST.res) renderResults();
+    const rc = $('#sRc').checked !== S.dssRecon; S.dssRecon = $('#sRc').checked;
+    saveS(); applySettings(); renderReader(); if (rc && ST.res && ST.corpus === 'dss') runSearch(); else if (ST.res) renderResults();
   };
   $$('select,input', pop).forEach(el => el.onchange = upd);
   $('#sFs').oninput = () => { S.hfs = +$('#sFs').value; applySettings(); };
@@ -907,9 +975,10 @@ function openHelp() {
   <tr><td><code>"ויאמר אלהים"</code> or <code>ויאמר אלהים</code></td><td>words in sequence</td></tr>
   <tr><td><code>A ~3 B</code></td><td>B within 3 words after A</td></tr>
   <tr><td><code>A &amp; B</code></td><td>A and B anywhere in the same verse</td></tr>
-  <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on one word</td></tr>
+  <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on <b>one</b> word. Without brackets, <code>lemma:ברא stem:qal</code> means two words in a row; the line above the results always says how a search was read.</td></tr>
   <tr><td><code>!cond</code></td><td>NOT (e.g. <code>[root:ברא !stem:qal]</code>)</td></tr>
   <tr><td><code>a|b</code></td><td>OR inside a field (e.g. <code>stem:piel|pual</code>)</td></tr>
+  <tr><td><code>lemma:=1</code> <code>root:=1</code></td><td>same lemma / root as word 1 of the query (agreement). <code>[form:infinitive-absolute] ~2 [pos:verb lemma:=1]</code> finds paronomastic infinitives; <code>[pos:verb] ~4 [pos:noun root:=1]</code> finds cognate accusatives. <code>!lemma:=1</code> = a different lemma.</td></tr>
   </table>
   <h3>Hebrew fields (MT)</h3>
   <table>
@@ -947,6 +1016,8 @@ function renderWelcome() {
     ['heb', '[stem:niphal form:participle suffix:none]', 'Niphal participles'],
     ['heb', 'freq:1', 'Hapax legomena'],
     ['heb', 'lemma:דבר ~3 lemma:יהוה', '“word … of YHWH” within 3 words'],
+    ['heb', '[form:infinitive-absolute] ~2 [pos:verb !form:infinitive-absolute lemma:=1]', 'Infinitive absolute with a finite verb of the same lemma (paronomasia)'],
+    ['heb', '[pos:verb] ~4 [pos:noun root:=1]', 'Cognate accusative: a verb and a noun of the same root'],
     ['heb', 'lang:aramaic+pos:verb', 'Biblical Aramaic verbs'],
     ['lxx', 'lemma:δικαιοσύνη', 'δικαιοσύνη in the Septuagint'],
     ['lxx', '[pos:verb tense:aorist mood:imperative]', 'Aorist imperatives (LXX)'],
@@ -956,7 +1027,7 @@ function renderWelcome() {
   $('#welcome').innerHTML = `<div class="tour-cta"><button class="primary" id="wTour">▶ Take the guided tour</button><a class="btnlink" href="guide.html">Read the step-by-step guide</a>${localStorage.getItem('mikra.toured') ? '' : '<span class="muted">New here? The tour takes about 3 minutes and uses live examples.</span>'}</div>
     <h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
     <p>Search the Masoretic text by form, lemma, root and full grammatical parsing, then compare each verse across the Targum, Septuagint, Peshitta, Vulgate, the Samaritan Pentateuch and the Dead Sea Scrolls. Everything runs in your browser: once a text is loaded, searches take milliseconds.</p>
-    <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code>${esc(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
+    <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code dir="ltr">${qHTML(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
     <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word.</p>`;
 }
 
