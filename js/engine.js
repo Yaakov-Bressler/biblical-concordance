@@ -352,7 +352,7 @@ function compileHeb(ix, c, errors) {
       break;
     }
     case 'stem': {
-      const codes = vals.map(v => look(V.stem, v) || (bad(v), '??'));
+      const codes = vals.flatMap(v => (look(V.stem, v) || (bad(v), '??')).split('|'));
       pred = p => p.head.pos === 'V' && codes.some(cd => p.lang === cd[0] && p.head.stem === cd[1]);
       break;
     }
