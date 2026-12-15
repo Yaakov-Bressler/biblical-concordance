@@ -21,9 +21,9 @@ const CHAPTERS = [
 ];
 
 const STEPS = [
-  { ch: 'basics', title: 'Welcome to Mikra', body: `This tour shows you how to do everything in the concordance, with live examples. Use <b>Next</b> / <b>Back</b> (or the ← → keys), jump to any topic from the menu below, or press <b>Esc</b> to leave. You can reopen it any time from the <b>Tour</b> button.` },
+  { ch: 'basics', title: 'Welcome to Mikra', body: `This tour shows you how to do everything in the concordance, with live examples. Use <b>Next</b> / <b>Back</b> (or the ← → keys), jump to any topic from the menu below, or press <b>Esc</b> to leave. You can reopen it any time from the <b>Tour</b> button.<br><br>The tour shows the <b>Advanced</b> screen so you can see every tool; when it ends you go back to the mode you were in. The <b>Simple / Advanced</b> switch at the top right changes it any time.` },
   { ch: 'basics', el: '#corpus', title: '1. Choose what to search', body: `Pick the text: the <b>Hebrew Bible</b> (fully tagged), the <b>Septuagint</b> (tagged Greek), or the Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls or an English version (word and phrase search).` },
-  { ch: 'basics', el: '.qwrap', title: '2. Type a search', body: `Type a Hebrew word by its consonants (<code>ברא</code>) and vowels and accents are ignored. Type it with vowels (<code>בָּרָא</code>) to match only that vocalization. Use <code>*</code> and <code>?</code> as wildcards. No Hebrew keyboard? Click <b>⌨</b> for an on-screen one.` },
+  { ch: 'basics', el: '.qwrap', title: '2. Type a search', body: `You can type plain English (<code>love</code>), a verse (<code>Psalm 23</code>) or Hebrew. Type a Hebrew word by its consonants (<code>ברא</code>) and vowels and accents are ignored. Type it with vowels (<code>בָּרָא</code>) to match only that vocalization. Use <code>*</code> and <code>?</code> as wildcards. No Hebrew keyboard? Click <b>⌨</b> for an on-screen one.` },
   { ch: 'basics', el: '#scope', title: '3. Limit the range', body: `Search the whole Bible, a section (Torah, Prophets, Writings, Megillot, Late Biblical Hebrew…), one book, or choose <b>Custom range…</b> and type e.g. <code>Gen-Deut, Ps</code>.` },
   { ch: 'basics', el: '#status', title: '4. Run it', before: () => search('heb', 'root:ברא'), body: `I just searched <code>root:ברא</code>. The count shows hits and verses. The first search loads the Hebrew text (a few seconds); after that every search takes milliseconds.` },
   { ch: 'basics', el: '#resultsBody', title: '5. The concordance (KWIC)', body: `Each line is one hit with its context, keyword centered and parsed underneath. <b>Click a line</b> to open that verse in the reader on the right. Press <b>j</b> / <b>k</b> to step through hits.` },
@@ -126,10 +126,12 @@ async function go(n) {
 function start(chapter) {
   if (!window.Mikra) return;
   ensureDom();
+  if (!running && Mikra.getMode && Mikra.getMode() === 'simple') { restoreMode = 'simple'; Mikra.setMode('advanced'); }
   running = true; document.body.classList.add('touring');
   localStorage.setItem('mikra.toured', '1');
   go(chapter ? Math.max(0, STEPS.findIndex(s => s.ch === chapter)) : 0);
 }
-function end() { running = false; token++; document.body.classList.remove('touring'); if (spot) spot.style.display = 'none'; if (box) box.innerHTML = ''; }
+let restoreMode = null;
+function end() { if (restoreMode) { Mikra.setMode(restoreMode); restoreMode = null; } running = false; token++; document.body.classList.remove('touring'); if (spot) spot.style.display = 'none'; if (box) box.innerHTML = ''; }
 window.Tour = { start, end, CHAPTERS };
 })();
