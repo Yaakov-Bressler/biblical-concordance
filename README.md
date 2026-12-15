@@ -12,8 +12,10 @@ biblical research. It's a personal, non-commercial alternative to commercial Bib
   **lemma**, **root**, **English gloss**, and full parsing: part of speech, **stem/binyan**
   (Hebrew and Aramaic), verb form (qatal, wayyiqtol, weqatal, yiqtol, cohortative, jussive,
   imperative, participles, infinitives), person/gender/number, state, prefixes and pronominal
-  suffixes. You can also search by lemma frequency (`freq:1` finds hapax legomena).
-- Phrase and proximity search (`A B`, `A ~3 B`, `A & B`), NOT (`!`), OR (`|`) and wildcards (`*`, `?`).
+  suffixes. You can also search by lexeme frequency (`[freq:1 !pos:name]` finds hapax legomena).
+- Phrase and proximity search (`A B`, `A ~3 B`, `A & B`; `A ~~5 B` either side and across verses, `A &1 B`
+  within a verse either side), agreement (`lemma:=1`, `root:=1`: same lemma/root as word 1), NOT (`!`),
+  OR (`|`) and wildcards (`*`, `?`).
 - A **construct-search builder** for putting together grammatical searches without learning the syntax.
 - Search the **Septuagint** (Rahlfs, with lemma and morphology: tense, voice, mood, case and so on),
   plus word and phrase search in the Targumim, Peshitta, Vulgate, MAM, the Samaritan Pentateuch,
@@ -41,7 +43,9 @@ biblical research. It's a personal, non-commercial alternative to commercial Bib
   Differences are highlighted as different word, plus, minus or spelling-only. The LXX, Targum,
   Pseudo-Jonathan, Peshitta and Vulgate appear in the same view.
 - **Variant finder**: lists every verse in a chapter or book where SP, the DSS or MAM differ from the MT.
-- **Lexicon**: the full BDB entry, Strong's definition, the root and its word family, every form
+- **Lexicon**: the BDB entry as digitized by Open Scriptures (an outline of senses and glosses; most
+  long entries leave out BDB's verse citations and discussion), translation glosses from STEPBible's
+  TBESH, Strong's definition, the root and its word family, every form
   with counts, distribution, and "how the versions translate it".
 - **Cross references** (OpenBible.info) and "verses sharing rare words" (rarity-weighted lemma overlap).
 - **Passage tools**: vocabulary lists for any range of chapters, with a frequency filter.
@@ -61,6 +65,7 @@ site as a whole is for non-commercial use.
 |---|---|---|
 | Hebrew Bible (WLC) with lemmas and morphology | [Open Scriptures Hebrew Bible](https://github.com/openscriptures/morphhb) | WLC: public domain; OSHB morphology: CC BY 4.0 |
 | Hebrew lexicon: Brown–Driver–Briggs, Strong's, root index | [OSHB HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) | CC BY 4.0 (BDB and Strong text: public domain) |
+| Hebrew glosses (TBESH, Gloss column only; sub-meanings split into alternative glosses) | [STEPBible-Data](https://github.com/STEPBible/STEPBible-Data), Tyndale House Cambridge | CC BY 4.0 |
 | Miqra according to the Masorah (MAM) | Seth (Avi) Kadish, via [MAPM in morphhb](https://github.com/openscriptures/morphhb/tree/master/MAPM) | CC BY-SA 4.0 |
 | Septuagint (Rahlfs 1935) with morphology | [CenterBLC/LXX](https://github.com/CenterBLC/LXX) (from CATSS/CCAT, via Eliran Wong) | CC BY-NC 4.0 ([10.5281/zenodo.5807147](https://doi.org/10.5281/zenodo.5807147)) |
 | Peshitta (Leiden edition) | [ETCBC/peshitta](https://github.com/ETCBC/peshitta) | CC BY-NC 4.0 |
@@ -106,6 +111,7 @@ The scripts read local clones of the sources (see the paths in each script's `--
 
 ```
 python build/build_hebrew.py      # heb/, lex/  (needs lxml)
+python build/build_glosses.py TBESH.txt   # Hebrew glosses from STEPBible TBESH into lex/heb.json (run after build_hebrew)
 python build/build_versions.py    # lxx, syr, vul, web, dra, jps, tg, tgpj, tgen, tgpjen (needs text-fabric)
 python build/build_apparatus.py   # mam, sp, dss, xref
 python build/build_meta.py        # corpora.json, structure.json

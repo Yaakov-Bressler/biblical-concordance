@@ -9,7 +9,7 @@ const DATA = 'data/';
 /* ---------------- settings ---------------- */
 const DEFAULTS = {
   translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
-  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, dssRecon: false,
+  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, dssRecon: 'partial',
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
 const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
@@ -234,7 +234,7 @@ function qHTML(q) { return esc(q).replace(/[\u0590-\u05FF\u0700-\u074F]+(?:[\s־
 const FIELD_NAMES = { word: 'form', lemma: 'lemma', root: 'root', gloss: 'gloss', pos: 'part of speech', stem: 'stem', form: 'verb form', person: 'person', gender: 'gender', number: 'number', state: 'state', pgn: 'PGN', suffix: 'suffix', prefix: 'prefix', lang: 'language', freq: 'lemma frequency', morph: 'morph code', strong: 'Strong\'s', tense: 'tense', voice: 'voice', mood: 'mood', case: 'case' };
 /** Plain-language reading of the parsed query, plus a hint for the most common slip:
     field conditions separated by spaces are separate, consecutive words. */
-function renderPlan(plan, q) {
+function renderPlan(plan, q, homs) {
   const el = $('#qplan');
   if (!plan || !plan.length) { el.hidden = true; return; }
   const cond = c => {
@@ -243,7 +243,7 @@ function renderPlan(plan, q) {
     return `${c.neg ? 'not ' : ''}${FIELD_NAMES[c.key] || c.key} <b>${qHTML(v)}</b>`;
   };
   const parts = plan.map((t, i) => {
-    const g = !i ? '' : t.gap && t.gap.any ? ' · anywhere in the same verse: ' : t.gap && t.gap.max > 1 ? ` · within ${t.gap.max} words after: ` : ' · then the next word: ';
+    const g = !i ? '' : t.gap && t.gap.any ? ' · anywhere in the same verse: ' : t.gap && t.gap.near !== undefined ? ` · within ${t.gap.near} words before or after (across verses): ` : t.gap && t.gap.verses !== undefined ? ` · within ${t.gap.verses} verse${t.gap.verses === 1 ? '' : 's'} before or after: ` : t.gap && t.gap.max > 1 ? ` · within ${t.gap.max} words after: ` : ' · then the next word: ';
     return `${g}<span class="qw">word ${i + 1}: ${t.conds.map(cond).join(' + ')}</span>`;
   }).join('');
   let hint = '';
@@ -252,9 +252,14 @@ function renderPlan(plan, q) {
     const one = '[' + q.trim().split(/\s+/).join(' ') + ']';
     hint = ` <span class="qhint">These are ${plan.length} words in a row. For one word that meets every condition, search <a data-q="${esc(one)}">${qHTML(one)}</a>.</span>`;
   }
+  // one consonantal lemma, several dictionary words: offer each one
+  for (const h of homs || []) {
+    const only = k => q.replace(/(^|[\s\[+])((?:lemma|l|lex):)([^\s\]+]+)/g, (m, p, f, vs) => p + f + vs.split('|').map(x => (x === h.v ? k : x)).join('|'));
+    hint += ` <span class="qhint"><bdi>${esc(h.v)}</bdi> is ${h.keys.length} dictionary words; all are included. Only: ${h.keys.map(([k, w, pos, gl, n]) => `<a data-q="${esc(only(k))}" title="H${esc(k)}"><bdi>${esc(w)}</bdi> ${esc(gl || pos)} (${n})</a>`).join(' · ')}</span>`;
+  }
   el.innerHTML = `<span class="muted">Searching for</span> ${parts}${hint}`;
   el.hidden = false;
-  const a = $('[data-q]', el); if (a) a.onclick = () => runSearch(ST.corpus, a.dataset.q);
+  $$('[data-q]', el).forEach(a => { a.onclick = () => runSearch(ST.corpus, a.dataset.q); });
 }
 const statusEl = $('#status');
 function setStatus(html) { statusEl.innerHTML = html; }
@@ -273,9 +278,9 @@ async function runSearch(corpus, q, opts = {}) {
     const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope), recon: S.dssRecon }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
     if (res.error) { $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); $('#qplan').hidden = true; return; }
     ST.sid = res.sid; ST.res = res; ST.sort = 'canon'; $('#sortSel').value = 'canon';
-    renderPlan(res.plan, ST.q);
+    renderPlan(res.plan, ST.q, res.lemmaMatches);
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
-    const rn = res.reconSkipped ? ` · <span title="Words the editors wholly reconstructed are not searched. Change this under Settings (⚙).">${res.reconSkipped.toLocaleString()} reconstructed matches left out</span>` : '';
+    const rn = res.reconMode ? ` · <span title="Dead Sea Scrolls: which reconstructed words are searched is set under Settings (⚙).">${res.reconSkipped ? `${res.reconSkipped.toLocaleString()} ${res.reconMode === 'none' ? 'partly or wholly' : 'wholly'} reconstructed matches left out` : ''}${res.reconSkipped && res.reconPartial ? '; ' : ''}${res.reconPartial ? `${res.reconPartial.toLocaleString()} hits are partly reconstructed` : ''}</span>` : '';
     setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s${rn}`);
     renderResults();
   } catch (err) {
@@ -315,14 +320,14 @@ async function moreRows() {
       const W = (a, b) => r.words.slice(Math.max(0, a), Math.max(0, b)).map((w, k) => wordForKwic(w, kwset.has(a + k) ? 'hl' : '', Math.max(0, a) + k, kwset)).join(' ');
       const last = r.last - r.first <= 3 ? r.last : r.first;
       const left = W(r.first - ctx, r.first), kw = r.words.slice(r.first, last + 1).map((w, k) => wordForKwic(w, kwset.has(r.first + k) ? 'hl' : '', r.first + k, kwset, true)).join(' '), right = W(last + 1, Math.max(last + 1 + ctx, r.last + 2));
-      return `<tr data-h="${i}"><td class="ref">${esc(shortRef(r.b, r.k))}${r.sc ? `<br><span class="muted">${esc(r.sc)}</span>` : ''}</td><td class="lc ${cls}"><div class="clip" style="display:flex;justify-content:flex-end;overflow:hidden"><span style="white-space:nowrap">${left}</span></div></td><td class="kw ${cls}">${kw}</td><td class="rc ${cls}"><div class="clip" style="display:flex;justify-content:flex-start;overflow:hidden"><span style="white-space:nowrap">${right}</span></div></td></tr>`;
+      return `<tr data-h="${i}"><td class="ref">${esc(shortRef(r.b, r.k))}${r.k2 ? '–' + esc(r.k2.split(':')[0] === r.k.split(':')[0] ? r.k2.split(':')[1] : r.k2) : ''}${r.sc ? `<br><span class="muted">${esc(r.sc)}</span>` : ''}</td><td class="lc ${cls}"><div class="clip" style="display:flex;justify-content:flex-end;overflow:hidden"><span style="white-space:nowrap">${left}</span></div></td><td class="kw ${cls}">${kw}</td><td class="rc ${cls}"><div class="clip" style="display:flex;justify-content:flex-start;overflow:hidden"><span style="white-space:nowrap">${right}</span></div></td></tr>`;
     }).join('');
     tb.insertAdjacentHTML('beforeend', html);
   } else {
     let list = $('.vlist', body);
     if (!list) { body.innerHTML = '<div class="vlist"></div><div class="more"></div>'; list = $('.vlist', body); }
     const tr = transFor(ST.corpus);
-    const html = page.rows.map((r, j) => `<div class="v" data-h="${startIdx + j}"><span class="ref">${esc(refStr(r.b, r.k))}${r.sc ? ' · ' + esc(r.sc) : ''}</span><span class="${cls}">${verseHTML(ST.corpus, ST.corpus === 'heb' || ST.corpus === 'lxx' ? r.words.map(w => ST.corpus === 'heb' ? [w[0], w[1], w[2], w[3] ? { q: [w[3], '', ''] } : undefined].filter(x => x !== undefined) : w) : r.words.map(w => w[0]).join(' '), new Set(r.kw))}</span>${tr ? `<div class="tr" data-tr="${esc(r.b)}|${esc(r.k)}"></div>` : ''}</div>`).join('');
+    const html = page.rows.map((r, j) => `<div class="v" data-h="${startIdx + j}"><span class="ref">${esc(refStr(r.b, r.k))}${r.k2 ? '–' + esc(r.k2) : ''}${r.sc ? ' · ' + esc(r.sc) : ''}</span><span class="${cls}">${verseHTML(ST.corpus, ST.corpus === 'heb' || ST.corpus === 'lxx' ? r.words.map(w => ST.corpus === 'heb' ? [w[0], w[1], w[2], w[3] ? { q: [w[3], '', ''] } : undefined].filter(x => x !== undefined) : w) : r.words.map(w => w[0]).join(' '), new Set(r.kw))}</span>${tr ? `<div class="tr" data-tr="${esc(r.b)}|${esc(r.k)}"></div>` : ''}</div>`).join('');
     list.insertAdjacentHTML('beforeend', html);
     if (tr) fillTranslations(list, tr);
   }
@@ -642,7 +647,7 @@ async function renderLexicon(body) {
   const family = rootId ? Object.entries(HEBLEX.lemmas).filter(([k, l]) => l[5] === rootId && k !== key).sort((a, b) => b[1][7] - a[1][7]) : [];
   body.innerHTML = `<div class="lex">
     <div class="lh"><h2>${esc(word)}</h2><span class="d-x" style="font-size:1.1em">${esc(xlit)}</span><span class="muted">${esc(pos)} · H${esc(key)} · ${count.toLocaleString()} occurrences</span></div>
-    <div style="font-size:1.1em;margin:4px 0"><b>${esc(gloss)}</b></div>
+    <div style="font-size:1.1em;margin:4px 0"><b>${esc(gloss)}</b>${L[8] ? ` <span class="muted">· ${esc(L[8])}</span>` : ''}</div>
     <div class="muted" id="sdef">${esc(sdef)}</div>
     ${root ? `<div style="margin-top:6px">Root: <a data-root="${esc(root[0])}"><span class="he" style="font-size:1.2em">${esc(root[0])}</span></a> ${root[1] ? `<span class="muted">${esc(root[1])}</span>` : ''}</div>` : ''}
     ${family.length ? `<div class="chips">${family.slice(0, 40).map(([k, l]) => `<span class="chip" data-lemma="heb:${esc(k)}"><span class="heb">${esc(l[0])}</span> ${esc(l[3] || '')} <span class="muted">${l[7]}</span></span>`).join('')}</div>` : ''}
@@ -926,12 +931,12 @@ function openSettings(btn) {
     <label>translation under verses <select id="sTv">${trOpts}</select></label>
     <label>theme <select id="sTh"><option value="light">light</option><option value="sepia">sepia</option><option value="dark">dark</option></select></label>
     <h4>Dead Sea Scrolls</h4>
-    <label><input type="checkbox" id="sRc"> search words the editors wholly reconstructed [ ]</label>`;
+    <label>search <select id="sRc"><option value="none">only fully preserved words</option><option value="partial">words with a surviving letter</option><option value="all">also wholly reconstructed words</option></select></label>`;
   $('#sTr').value = S.translit; $('#sTs').value = S.tstyle; $('#sAc').checked = S.accents; $('#sVo').checked = S.vowels; $('#sFs').value = S.hfs;
-  $('#sIl').checked = S.interlinear; $('#sPa').checked = S.showParse; $('#sCx').value = S.ctx; $('#sTh').value = S.theme; $('#sRc').checked = S.dssRecon;
+  $('#sIl').checked = S.interlinear; $('#sPa').checked = S.showParse; $('#sCx').value = S.ctx; $('#sTh').value = S.theme; $('#sRc').value = S.dssRecon === true ? 'all' : S.dssRecon || 'partial';
   const upd = () => {
     Object.assign(S, { translit: $('#sTr').value, tstyle: $('#sTs').value, accents: $('#sAc').checked, vowels: $('#sVo').checked, hfs: +$('#sFs').value, interlinear: $('#sIl').checked, showParse: $('#sPa').checked, ctx: +$('#sCx').value || 7, trans: $('#sTv').value, theme: $('#sTh').value });
-    const rc = $('#sRc').checked !== S.dssRecon; S.dssRecon = $('#sRc').checked;
+    const rc = $('#sRc').value !== S.dssRecon; S.dssRecon = $('#sRc').value;
     saveS(); applySettings(); renderReader(); if (rc && ST.res && ST.corpus === 'dss') runSearch(); else if (ST.res) renderResults();
   };
   $$('select,input', pop).forEach(el => el.onchange = upd);
@@ -975,6 +980,8 @@ function openHelp() {
   <tr><td><code>"ויאמר אלהים"</code> or <code>ויאמר אלהים</code></td><td>words in sequence</td></tr>
   <tr><td><code>A ~3 B</code></td><td>B within 3 words after A</td></tr>
   <tr><td><code>A &amp; B</code></td><td>A and B anywhere in the same verse</td></tr>
+  <tr><td><code>A ~~5 B</code></td><td>B within 5 words before <i>or</i> after A, across verse boundaries (same book)</td></tr>
+  <tr><td><code>A &amp;1 B</code></td><td>B in the same verse as A or the verse before or after (<code>&amp;2</code>: two verses each way)</td></tr>
   <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on <b>one</b> word. Without brackets, <code>lemma:ברא stem:qal</code> means two words in a row; the line above the results always says how a search was read.</td></tr>
   <tr><td><code>!cond</code></td><td>NOT (e.g. <code>[root:ברא !stem:qal]</code>)</td></tr>
   <tr><td><code>a|b</code></td><td>OR inside a field (e.g. <code>stem:piel|pual</code>)</td></tr>
@@ -982,7 +989,7 @@ function openHelp() {
   </table>
   <h3>Hebrew fields (MT)</h3>
   <table>
-  <tr><td><code>lemma:</code></td><td>dictionary form or Strong's number: <code>lemma:אמר</code>, <code>lemma:559</code>, <code>lemma:1254a</code></td></tr>
+  <tr><td><code>lemma:</code></td><td>dictionary form or Strong's number: <code>lemma:אמר</code>, <code>lemma:559</code>, <code>lemma:1254a</code>. Consonants match every homonym (<code>lemma:חסד</code> = kindness, shame and the verb); the line above the results lets you keep just one.</td></tr>
   <tr><td><code>root:</code></td><td>all words derived from a root (BDB/OSHB root grouping): <code>root:קדש</code></td></tr>
   <tr><td><code>gloss:</code></td><td>English meaning: <code>gloss:create</code>, <code>gloss:holy*</code></td></tr>
   <tr><td><code>pos:</code></td><td>verb, noun, name, adjective, pronoun, preposition, conjunction, adverb, particle</td></tr>
@@ -992,16 +999,16 @@ function openHelp() {
   <tr><td><code>suffix:</code></td><td>any, none, pronominal, directional, paragogic, or a person: <code>suffix:3ms</code>, <code>suffix:2</code></td></tr>
   <tr><td><code>prefix:</code></td><td>and, the, prep, interrogative, relative, none</td></tr>
   <tr><td><code>lang:</code></td><td>hebrew or aramaic</td></tr>
-  <tr><td><code>freq:</code></td><td>lemma frequency in the Bible: <code>freq:1</code> (hapax legomena), <code>freq:&lt;5</code>, <code>freq:2-10</code></td></tr>
+  <tr><td><code>freq:</code></td><td>frequency of the word (BDB lexeme) in the Bible: <code>freq:1</code> (hapax legomena; <code>[freq:1 !pos:name]</code> without names), <code>freq:&lt;5</code>, <code>freq:2-10</code>. Strong's numbers that BDB treats as one word are counted together.</td></tr>
   <tr><td><code>morph:</code></td><td>raw OSHB code with wildcards: <code>morph:Vqp3*</code></td></tr>
   </table>
   <p>Ketiv/qere: both the written and the read form are searched.</p>
   <h3>Greek fields (LXX)</h3>
   <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
-  <h3>Other texts</h3><p>Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
+  <h3>Other texts</h3><p>In the Targumim the divine name is written <span class="he">יְיָ</span>; <code>יהוה</code>, <code>ייי</code> or <code>יי</code> find it with any prefix. Dead Sea Scrolls: by default a word counts if at least one of its letters survives; Settings ⚙ can restrict this to fully preserved words or include reconstructions. Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
   <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
   <h3>Sources and licenses</h3><table>${src}</table>
-  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
+  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Hebrew glosses: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener">STEPBible.org TBESH</a>, Tyndale House Cambridge (CC BY 4.0; sub-meanings split into alternative glosses). Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
   dlg.showModal();
   $('#helpClose').onclick = () => dlg.close();
 }
@@ -1014,7 +1021,7 @@ function renderWelcome() {
     ['heb', '[pos:verb form:wayyiqtol pgn:3ms] [lemma:אלהים]', 'wayyiqtol 3ms followed by אלהים'],
     ['heb', 'lemma:חסד & lemma:אמת', 'חסד and אמת in the same verse'],
     ['heb', '[stem:niphal form:participle suffix:none]', 'Niphal participles'],
-    ['heb', 'freq:1', 'Hapax legomena'],
+    ['heb', '[freq:1 !pos:name]', 'Hapax legomena (without names)'],
     ['heb', 'lemma:דבר ~3 lemma:יהוה', '“word … of YHWH” within 3 words'],
     ['heb', '[form:infinitive-absolute] ~2 [pos:verb !form:infinitive-absolute lemma:=1]', 'Infinitive absolute with a finite verb of the same lemma (paronomasia)'],
     ['heb', '[pos:verb] ~4 [pos:noun root:=1]', 'Cognate accusative: a verb and a noun of the same root'],
