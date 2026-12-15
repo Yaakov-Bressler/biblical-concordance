@@ -14,6 +14,10 @@ biblical research. It's a personal, non-commercial alternative to commercial Bib
   imperative, participles, infinitives), person/gender/number, state, prefixes and pronominal
   suffixes. You can also search by lemma frequency (`freq:1` finds hapax legomena).
 - Phrase and proximity search (`A B`, `A ~3 B`, `A & B`), NOT (`!`), OR (`|`) and wildcards (`*`, `?`).
+- **Syntax search** from the ETCBC BHSA: phrase function (`function:subject`, `object`, `predicate`…),
+  phrase type (`phrase:NP`), clause type (`clause:wayyiqtol`, `clause:NmCl`…), clause kind and clause
+  relation, plus `A @clause B` / `A @phrase B` for words in the same clause or phrase. Hovering a Hebrew
+  word shows its syntax, and the Analysis tab breaks hits down by phrase function and clause type.
 - A **construct-search builder** for putting together grammatical searches without learning the syntax.
 - Search the **Septuagint** (Rahlfs, with lemma and morphology: tense, voice, mood, case and so on),
   plus word and phrase search in the Targumim, Peshitta, Vulgate, MAM, the Samaritan Pentateuch,
@@ -65,6 +69,7 @@ site as a whole is for non-commercial use.
 |---|---|---|
 | Hebrew Bible (WLC) with lemmas and morphology | [Open Scriptures Hebrew Bible](https://github.com/openscriptures/morphhb) | WLC: public domain; OSHB morphology: CC BY 4.0 |
 | Hebrew lexicon: Brown–Driver–Briggs, Strong's, root index | [OSHB HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) | CC BY 4.0 (BDB and Strong text: public domain) |
+| BHS text and syntax (BHSA 2021) | [ETCBC/bhsa](https://github.com/ETCBC/bhsa) | CC BY-NC 4.0 ([10.5281/zenodo.1007624](https://doi.org/10.5281/zenodo.1007624)) |
 | Miqra according to the Masorah (MAM) | Seth (Avi) Kadish, via [MAPM in morphhb](https://github.com/openscriptures/morphhb/tree/master/MAPM) | CC BY-SA 4.0 |
 | Septuagint (Rahlfs 1935) with morphology | [CenterBLC/LXX](https://github.com/CenterBLC/LXX) (from CATSS/CCAT, via Eliran Wong) | CC BY-NC 4.0 ([10.5281/zenodo.5807147](https://doi.org/10.5281/zenodo.5807147)) |
 | Peshitta (Leiden edition) | [ETCBC/peshitta](https://github.com/ETCBC/peshitta) | CC BY-NC 4.0 |
@@ -78,6 +83,8 @@ site as a whole is for non-commercial use.
 | Cross references | [OpenBible.info](https://www.openbible.info/labs/cross-references/) | CC BY 4.0 |
 
 **Not included**
+- **BHS apparatus:** the printed BHS critical apparatus is copyrighted by the Deutsche Bibelgesellschaft and
+  isn't included. The BHS text and the ETCBC syntax are.
 - **AlHatorah BDB:** we couldn't find an openly licensed download of AlHatorah's BDB edition. The
   site uses the same public-domain BDB text as digitized by the Open Scriptures project.
 - **Sources with no clear open license were skipped:** Targum Neofiti, several English Targum
@@ -111,6 +118,7 @@ python build/build_hebrew.py      # heb/, lex/  (needs lxml)
 python build/build_versions.py    # lxx, syr, vul, web, dra, jps, tg, tgpj, tgen, tgpjen (needs text-fabric)
 python build/build_apparatus.py   # mam, sp, dss, xref
 python build/build_meta.py        # corpora.json, structure.json
+python build/build_bhs.py --bhsa <bhsa>/tf/2021   # bhs/, syn/, heb/syntax.* (needs text-fabric)
 python build/build_align.py       # align/ (MT-LXX word alignment, from heb/ and lxx/)
 ```
 
