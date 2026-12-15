@@ -166,9 +166,15 @@
   const VOCAB = {
     heb: {
       pos: { verb: 'V', noun: 'N', adjective: 'A', adj: 'A', pronoun: 'P', preposition: 'R', prep: 'R', conjunction: 'C', conj: 'C', adverb: 'D', adv: 'D', particle: 'T', name: 'Np', proper: 'Np', number: 'Ac' },
-      stem: Object.assign({}, ...Object.entries(H_STEMS).map(([k, v]) => ({ [v.replace(' ', '-')]: 'H' + k })),
-        ...Object.entries(A_STEMS).map(([k, v]) => ({ [v.replace(' ', '-')]: 'A' + k })),
-        { hitpael: 'Ht', hifil: 'Hh', hofal: 'HH', nifal: 'HN', pael: 'Ap', haphel: 'Ah', peal: 'Aq' }),
+      // A stem name can exist in both Hebrew and Aramaic (hophal, polel, hishtaphel...), so
+      // values are '|'-separated lists of language+stem codes.
+      stem: (() => {
+        const t = {};
+        const add = (name, code) => { t[name] = t[name] ? t[name] + '|' + code : code; };
+        Object.entries(H_STEMS).forEach(([k, v]) => add(v.replace(' ', '-'), 'H' + k));
+        Object.entries(A_STEMS).forEach(([k, v]) => add(v.replace(' ', '-'), 'A' + k));
+        return Object.assign(t, { hitpael: 'Ht', hifil: 'Hh', hofal: 'HH|AH', nifal: 'HN' });
+      })(),
       form: { perfect: 'p', qatal: 'p', weqatal: 'q', 'sequential-perfect': 'q', imperfect: 'i', yiqtol: 'i', wayyiqtol: 'w', 'sequential-imperfect': 'w', cohortative: 'h', jussive: 'j', imperative: 'v', participle: 'r', 'active-participle': 'r', 'passive-participle': 's', 'infinitive-absolute': 'a', 'inf-abs': 'a', 'infinitive-construct': 'c', 'inf-cs': 'c', infinitive: 'ac' },
       person: { 1: '1', 2: '2', 3: '3', first: '1', second: '2', third: '3' },
       gender: { m: 'm', masculine: 'm', f: 'f', feminine: 'f', c: 'c', common: 'c', b: 'b', both: 'b' },

@@ -9,7 +9,7 @@ const DATA = 'data/';
 /* ---------------- settings ---------------- */
 const DEFAULTS = {
   translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
-  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true,
+  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, lxxAlign: true,
   mode: 'simple', scols: ['heb', 'kjv'], simpleEn: 'kjv',
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
@@ -126,7 +126,7 @@ function hebSurface(t) {
 function tl(text, script) { return Txt.translit(text, script, S.tstyle === 'simple'); }
 /** Hebrew OSHB word [text, lemma, morph, extra] -> html */
 function hebWordHTML(w, cls = '', ctx = {}) {
-  const i = regWord({ kind: 'heb', w, ctx });
+  const i = regWord({ kind: 'heb', w, ctx, b: ctx.b, k: ctx.k, wi: ctx.wi });
   const surf = hebSurface(w[0]);
   const qere = w[3] && w[3].q ? w[3].q : (typeof w[3] === 'string' ? [w[3]] : null);
   let inner = esc(surf);
@@ -152,7 +152,7 @@ function joinHeb(words, hl = new Set(), ctx = {}) {
   // words joined by space, except after maqqef
   let out = '';
   words.forEach((w, i) => {
-    out += hebWordHTML(w, hl && hl.has(i) ? "hl" : "", ctx);
+    out += hebWordHTML(w, hl && hl.has(i) ? "hl" : "", ctx.b ? Object.assign({}, ctx, { wi: i }) : ctx);
     if (!w[0].endsWith('־')) out += ' ';
   });
   return out;
@@ -172,12 +172,31 @@ function plainHTML(text, cid, hlIdx) {
   }
   return s;
 }
-function verseHTML(cid, val, hl) {
+function verseHTML(cid, val, hl, ref) {
   if (val == null) return '';
-  if (cid === 'heb') return joinHeb(val, hl) + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'hebrew')).join(' ').replace(/־ /g, '-'))}</span>` : '');
+  if (cid === 'heb') return joinHeb(val, hl, ref || {}) + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'hebrew')).join(' ').replace(/־ /g, '-'))}</span>` : '');
   if (cid === 'lxx') return val.map((w, i) => grkWordHTML(w, hl && hl.has(i) ? 'hl' : '')).join(' ') + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'greek')).join(' '))}</span>` : '');
   if (cid === 'dss') return val.map(([sc, t]) => `<div><b class="muted">${esc(sc)}</b> ${plainHTML(t, 'dss')}</div>`).join('');
   return plainHTML(val, cid, hl);
+}
+
+/* ---------------- BHSA syntax names ---------------- */
+const SYN_NAMES = {
+  function: { Pred: 'predicate', Subj: 'subject', Objc: 'object', Cmpl: 'complement', Adju: 'adjunct', PreC: 'predicate complement', PreO: 'predicate with object suffix', PreS: 'predicate with subject suffix', PtcO: 'participle with object suffix', Conj: 'conjunction', Rela: 'relative', Nega: 'negation', Time: 'time', Loca: 'location', Modi: 'modifier', Intj: 'interjection', Voct: 'vocative', Ques: 'question', Frnt: 'fronted element', Supp: 'supplementary constituent', IntS: 'interjection with subject suffix', NCop: 'negative copula', NCoS: 'negative copula with subject suffix', Exst: 'existence', ExsS: 'existence with subject suffix', ModS: 'modifier with subject suffix', PrAd: 'predicative adjunct', PrcS: 'predicate complement with subject suffix', EPPr: 'enclitic personal pronoun' },
+  phrase: { NP: 'noun phrase', VP: 'verb phrase', PP: 'prepositional phrase', CP: 'conjunctive phrase', AdvP: 'adverbial phrase', AdjP: 'adjective phrase', PrNP: 'proper-noun phrase', NegP: 'negative phrase', PPrP: 'personal pronoun phrase', DPrP: 'demonstrative pronoun phrase', IPrP: 'interrogative pronoun phrase', InrP: 'interrogative phrase', InjP: 'interjectional phrase' },
+  clause: { Way0: 'wayyiqtol, no explicit subject', WayX: 'wayyiqtol + explicit subject', WQt0: 'weqatal, no explicit subject', WQtX: 'weqatal + explicit subject', WYq0: 'we + yiqtol, no explicit subject', WYqX: 'we + yiqtol + explicit subject', WIm0: 'we + imperative', WImX: 'we + imperative + explicit subject', ZQt0: 'qatal first, no explicit subject', ZQtX: 'qatal first + explicit subject', ZYq0: 'yiqtol first, no explicit subject', ZYqX: 'yiqtol first + explicit subject', ZIm0: 'imperative first', ZImX: 'imperative first + explicit subject', xQt0: 'other element + qatal, no explicit subject', xQtX: 'other element + qatal + explicit subject', xYq0: 'other element + yiqtol, no explicit subject', xYqX: 'other element + yiqtol + explicit subject', xIm0: 'other element + imperative', xImX: 'other element + imperative + explicit subject', XQtl: 'subject + qatal', XYqt: 'subject + yiqtol', XImp: 'subject + imperative', WXQt: 'we + subject + qatal', WXYq: 'we + subject + yiqtol', WXIm: 'we + subject + imperative', WxQ0: 'we + other element + qatal, no explicit subject', WxQX: 'we + other element + qatal + explicit subject', WxY0: 'we + other element + yiqtol, no explicit subject', WxYX: 'we + other element + yiqtol + explicit subject', WxI0: 'we + other element + imperative', WxIX: 'we + other element + imperative + explicit subject', NmCl: 'nominal clause', AjCl: 'adjective clause', Ptcp: 'participle clause', InfC: 'infinitive construct clause', InfA: 'infinitive absolute clause', CPen: 'casus pendens', Ellp: 'ellipsis', Voct: 'vocative clause', MSyn: 'macrosyntactic sign', XPos: 'extraposition', Reop: 'reopening' },
+  rela: { Objc: 'object clause', Subj: 'subject clause', Attr: 'attributive clause', Adju: 'adjunct clause', Coor: 'coordinated clause', Cmpl: 'complement clause', Resu: 'resumptive clause', RgRc: 'regens/rectum', PreC: 'predicate-complement clause', ReVo: 'referral to vocative', PrAd: 'predicative adjunct', Spec: 'specification' },
+};
+let SYNBOOK = {};
+const synBook = b => SYNBOOK[b] || (SYNBOOK[b] = getJSON(`syn/${b}.json`).catch(() => null));
+function synLine(sy, codes) {
+  if (!sy) return '';
+  const [fn, pt, ct, rl] = sy.map((x, i) => codes[['function', 'phrase', 'clause', 'rela'][i]][x] || '');
+  const parts = [];
+  if (fn) parts.push(`<a data-search="function:${esc(fn)}" title="search this phrase function">${esc(SYN_NAMES.function[fn] || fn)}</a>`);
+  if (pt) parts.push(esc(SYN_NAMES.phrase[pt] || pt));
+  if (ct) parts.push(`clause: <a data-search="clause:${esc(ct)}" title="search this clause type">${esc(SYN_NAMES.clause[ct] || ct)}</a>${rl ? ' (' + esc(SYN_NAMES.rela[rl] || rl) + ')' : ''}`);
+  return `<span title="ETCBC BHSA syntax">Syntax: ${parts.join(' · ')}</span>`;
 }
 
 /* ---------------- instant details ---------------- */
@@ -201,7 +220,8 @@ async function showDetails(o, pin) {
       ${pref ? `<span class="muted">prefix: ${esc(pref)}</span>` : ''}
       ${q ? `<span>Qere: <span class="d-word" style="font-size:1.2em">${esc(hebSurface(q[0]))}</span> <span class="muted">${esc(Morph.describeHeb(q[2].split(' ').pop()))}</span></span>` : ''}
       ${w[3] && w[3].n ? `<span class="muted" title="${esc(w[3].n.join('\n'))}">note: ${esc(w[3].n[0].slice(0, 90))}</span>` : ''}
-      <span class="muted">${esc(w[2])}</span>`;
+      <span class="muted">${esc(w[2])}</span><span class="syn"></span>`;
+    if (o.b && o.k && o.wi !== undefined) synBook(o.b).then(d => { const sy = d && d.v[o.k] && d.v[o.k][o.wi]; const el = $('.syn', details); if (el && sy) el.innerHTML = synLine(sy, d.codes); });
     if (pin && lk) openLemma('heb', lk);
   } else if (o.kind === 'lxx') {
     await lxxLem();
@@ -356,7 +376,7 @@ async function moreRows() {
     let list = $('.vlist', body);
     if (!list) { body.innerHTML = '<div class="vlist"></div><div class="more"></div>'; list = $('.vlist', body); }
     const tr = transFor(ST.corpus);
-    const html = page.rows.map((r, j) => `<div class="v" data-h="${startIdx + j}"><span class="ref">${esc(refStr(r.b, r.k))}${r.sc ? ' · ' + esc(r.sc) : ''}</span><span class="${cls}">${verseHTML(ST.corpus, ST.corpus === 'heb' || ST.corpus === 'lxx' ? r.words.map(w => ST.corpus === 'heb' ? [w[0], w[1], w[2], w[3] ? { q: [w[3], '', ''] } : undefined].filter(x => x !== undefined) : w) : r.words.map(w => w[0]).join(' '), new Set(r.kw))}</span>${tr ? `<div class="tr" data-tr="${esc(r.b)}|${esc(r.k)}"></div>` : ''}</div>`).join('');
+    const html = page.rows.map((r, j) => `<div class="v" data-h="${startIdx + j}"><span class="ref">${esc(refStr(r.b, r.k))}${r.sc ? ' · ' + esc(r.sc) : ''}</span><span class="${cls}">${verseHTML(ST.corpus, ST.corpus === 'heb' || ST.corpus === 'lxx' ? r.words.map(w => ST.corpus === 'heb' ? [w[0], w[1], w[2], w[3] ? { q: [w[3], '', ''] } : undefined].filter(x => x !== undefined) : w) : r.words.map(w => w[0]).join(' '), new Set(r.kw), { b: r.b, k: r.k })}</span>${tr ? `<div class="tr" data-tr="${esc(r.b)}|${esc(r.k)}"></div>` : ''}</div>`).join('');
     list.insertAdjacentHTML('beforeend', html);
     if (tr) fillTranslations(list, tr);
   }
@@ -439,6 +459,7 @@ async function renderAnalysis() {
     ${matrix}
     <div class="card"><h3>Forms</h3><table class="t">${st.forms.map(([f, n]) => `<tr class="click" data-search="${esc(ST.corpus === 'heb' ? f.replace(/[֑-ֽ֯]/g, '') : f)}"><td class="${cls}" style="font-size:1em">${esc(f)}</td>${S.translit !== 'off' && CMAP[ST.corpus].script !== 'latin' ? `<td class="muted">${esc(tl(f, CMAP[ST.corpus].script))}</td>` : ''}<td class="n">${n}</td></tr>`).join('')}</table></div>
     ${st.lemmas.length ? `<div class="card"><h3>Lemmas</h3><table class="t"><tr><th>lemma</th><th class="n">hits</th><th class="n">total</th></tr>${st.lemmas.map(([k, n, tot]) => `<tr class="click" data-lemma="${ST.corpus}:${esc(k)}"><td>${lemName(k)}</td><td class="n">${n}</td><td class="n">${tot}</td></tr>`).join('')}</table></div>` : ''}
+    ${st.syntax && (st.syntax.functions.length || st.syntax.clauses.length) ? `<div class="card"><h3>Syntax (BHSA)</h3><table class="t"><tr><th>phrase function</th><th class="n">hits</th></tr>${st.syntax.functions.map(([f, n]) => `<tr class="click" data-search="${esc(refine('function:' + f))}"><td>${esc(SYN_NAMES.function[f] || f)} <span class="muted">${esc(f)}</span></td><td class="n">${n}</td></tr>`).join('')}<tr><th>clause type</th><th class="n">hits</th></tr>${st.syntax.clauses.map(([c, n]) => `<tr class="click" data-search="${esc(refine('clause:' + c))}"><td>${esc(SYN_NAMES.clause[c] || c)} <span class="muted">${esc(c)}</span></td><td class="n">${n}</td></tr>`).join('')}</table></div>` : ''}
     ${st.morphs.length ? `<div class="card"><h3>Parsings</h3><table class="t">${st.morphs.map(([m, n]) => `<tr class="click" data-search="${esc(refine('morph:' + m))}"><td>${esc(desc(m))}</td><td class="muted">${esc(m)}</td><td class="n">${n}</td></tr>`).join('')}</table></div>` : ''}
     <div class="card"><h3>Collocates <select id="colWin"><option value="1">±1</option><option value="3">±3</option><option value="5" selected>±5</option><option value="10">±10</option><option value="99">verse</option></select> <button id="colRun">Compute</button></h3><div id="colOut" class="muted">Words that occur near your hits more often than chance (log-likelihood).</div></div>
     <div class="card"><h3>Translation equivalents <select id="eqT">${['heb', 'lxx', 'tg', 'syr', 'vul', 'tgpj', 'jps'].filter(c => c !== ST.corpus && CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name)}</option>`).join('')}</select> <button id="eqRun">Compute</button></h3><div id="eqOut" class="muted">Which words of another version appear in the same verses (Dice score). Shows how a word or construction is rendered.</div></div>
@@ -518,7 +539,7 @@ async function renderParallel(body, scroll) {
       let extra = '';
       if (cid === 'heb' && d.seg && d.seg[k]) extra = `<span class="seg" title="${d.seg[k] === 'p' ? 'petuchah' : 'setumah'}">${d.seg[k] === 'p' ? 'פ' : 'ס'}</span>`;
       if (cid === 'mam' && d.notes && d.notes[k]) extra = ` <span class="kq" title="${esc(d.notes[k].map(n => n[1]).join('\n'))}">◦</span>`;
-      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}">${verseHTML(cid, val, hl)}${extra}${orig}</td>`;
+      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}">${verseHTML(cid, val, hl, { b, k })}${extra}${orig}</td>`;
     }).join('')}</tr>`;
   }
   body.innerHTML = `<div class="chapter-head"><h2>${esc(bookName(b))} ${c}</h2><span class="muted he" style="font-size:1em">${esc((CMAP.heb.books.find(x => x.id === b) || {}).he || '')}</span><span class="spacer"></span>
@@ -555,33 +576,78 @@ function diffHTML(baseWords, witText, opts = {}) {
   // pair unmatched runs between anchors
   const cls = new Array(toks.length).fill('');
   const omitted = [];
+  let lost = 0;
   const anchors = [[-1, -1], ...pairs, [baseWords.length, toks.length]];
   for (let a = 0; a < anchors.length - 1; a++) {
     const [b0, w0] = anchors[a], [b1, w1] = anchors[a + 1];
     const bs = [], ws = [];
     for (let i = b0 + 1; i < b1; i++) if (!matchedB.has(i)) bs.push(i);
     for (let j = w0 + 1; j < w1; j++) if (!matchedW.has(j)) ws.push(j);
+    // A fragment (DSS) only preserves part of the verse: MT words before its first word or after
+    // its last word are lost, not omitted. In the leading run, line the witness words up with the
+    // end of the MT run, and count none of the uncovered MT words as minuses.
+    const lead = opts.fragment && a === 0, trail = opts.fragment && a === anchors.length - 2;
+    const off = lead ? Math.max(0, bs.length - ws.length) : 0;
     ws.forEach((j, k) => {
       if (!norm[j]) return;
-      if (k < bs.length) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bs[k]]) ? 'd-orth' : 'd-chg';
+      const bi = bs[k + off];
+      if (bi !== undefined) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bi]) ? 'd-orth' : 'd-chg';
       else cls[j] = 'd-add';
     });
-    bs.slice(ws.length).forEach(i => omitted.push(i));
+    const rest = lead ? bs.slice(0, off) : bs.slice(ws.length);
+    if (lead || trail) lost += rest.length; else rest.forEach(i => omitted.push(i));
   }
   const html = toks.map((t, j) => {
     const c = recon[j] ? 'muted' : cls[j];
     return c ? `<span class="${c}" ${cls[j] === 'd-chg' ? 'title="differs from MT"' : cls[j] === 'd-orth' ? 'title="spelling only (matres lectionis)"' : cls[j] === 'd-add' ? 'title="plus against MT"' : ''}>${esc(t)}</span>` : esc(t);
   }).join(' ');
   const counted = cls.filter((c, j) => c && !recon[j]);
-  return { html, omitted, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
+  return { html, omitted, lost, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
+}
+/** LXX row of the witnesses view, using the computed MT-LXX word alignment when there is one.
+    al = [A, M, P, U]: A[j] = MT word rendered by Greek word j (-1 none), M = MT words not rendered,
+    P = Greek pluses, U = Greek words whose rendering is unusual for that Hebrew word. */
+function lxxRow(heb, L, k, al, row) {
+  const g = L.v[k];
+  const orig = L.orig && L.orig[k] ? ` <span class="orig muted">(LXX ${esc(L.orig[k])})</span>` : '';
+  const sum = t => `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em">${t}</span>`;
+  if (!al) return row('LXX', 'Rahlfs', verseHTML('lxx', g) + orig + sum('no word alignment for this passage'), 'gr', 'ltr');
+  const [A = [], M = [], P = [], U = []] = al;
+  const Ps = new Set(P), Us = new Set(U);
+  const hw = i => esc(Txt.stripHebAccents(heb[i][0].replace(/\//g, '')));
+  const gword = j => {
+    const c = Ps.has(j) ? 'd-add' : Us.has(j) ? 'd-chg' : '';
+    const t = A[j] >= 0 ? `renders ${Txt.stripHebAll(heb[A[j]][0].replace(/\//g, ''))}${Us.has(j) ? ' (unusual rendering)' : ''}` : Ps.has(j) ? 'no MT counterpart (plus)' : 'no MT counterpart';
+    return `<span class="${c}" title="${esc(t)}">${grkWordHTML(g[j])}</span>`;
+  };
+  const counts = [U.length && U.length + ' unusual', P.length && P.length + ' plus', M.length && M.length + ' minus'].filter(Boolean).join(', ');
+  const minus = M.length ? ` <span class="d-del he" dir="rtl" title="MT words with no counterpart in the LXX">−${M.map(hw).join(' ')}</span>` : '';
+  const toggle = `<label class="muted" style="font-family:var(--ui);font-size:.75em;display:block;margin-top:4px"><input type="checkbox" id="lxxAlignChk" ${S.lxxAlign ? 'checked' : ''}> line up with the Hebrew word by word</label>`;
+  let html;
+  if (S.lxxAlign) {
+    // one cell per MT word with its Greek beneath; Greek pluses get their own cell after the
+    // MT word rendered just before them
+    const under = heb.map(() => []), after = heb.map(() => []), lead = [];
+    let last = -1;
+    g.forEach((_, j) => {
+      if (A[j] >= 0) { under[A[j]].push(j); last = Math.max(last, A[j]); }
+      else if (!Ps.has(j) && last >= 0) under[last].push(j); // unlinked article, particle...: keep with its neighbour
+      else (last < 0 ? lead : after[last]).push(j);
+    });
+    const Ms = new Set(M);
+    const cell = (h, gs, cls = '') => `<span class="alc ${cls}"><span class="he">${h}</span><span class="gr" dir="ltr">${gs.map(gword).join(' ') || '&nbsp;'}</span></span>`;
+    html = `<div class="algrid" dir="rtl">${lead.length ? cell('&nbsp;', lead, 'plus') : ''}${heb.map((_, i) => cell(Ms.has(i) ? `<span class="d-del">${hw(i)}</span>` : hw(i), under[i]) + (after[i].length ? cell('&nbsp;', after[i], 'plus') : '')).join('')}</div>`;
+  } else html = `<span class="gr" dir="ltr">${g.map((_, j) => gword(j)).join(' ')}</span>${minus}`;
+  return row('LXX', 'Rahlfs', html + orig + (counts ? sum(counts) : '') + toggle, '', 'ltr');
 }
 async function renderWitnesses(body) {
   const { b, c, v } = ST.ref;
   const k = `${c}:${v}`;
   body.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
-  const ids = ['heb', 'mam', 'sp', 'dss', 'lxx', 'tg', 'tgpj', 'syr', 'vul', 'jps'];
+  const ids = ['heb', 'bhs', 'mam', 'sp', 'dss', 'lxx', 'tg', 'tgpj', 'syr', 'vul', 'jps'];
   const D = {};
-  await Promise.all(ids.map(id => loadBook(id, b).then(d => { D[id] = d; })));
+  let AL = null;
+  await Promise.all([...ids.map(id => loadBook(id, b).then(d => { D[id] = d; })), getJSON(`align/${b}.json`).then(d => { AL = d; }, () => {})]);
   if (D.lxx) await lxxLem();
   const heb = D.heb && D.heb.v[k];
   if (!heb) { body.innerHTML = '<div class="empty">No verse.</div>'; return; }
@@ -591,11 +657,27 @@ async function renderWitnesses(body) {
   const row = (sig, sub, html, cls = 'he', dir = 'rtl') => `<div class="row"><div class="sig">${sig}${sub ? `<small>${sub}</small>` : ''}</div><div class="txt ${cls}" dir="${dir}">${html}</div></div>`;
   let out = `<div class="wit"><div class="chapter-head" style="padding:0 0 8px"><h2>${esc(refStr(b, k))} · textual witnesses</h2><span class="spacer"></span><label class="muted"><input type="checkbox" id="orthChk" ${S.ortho ? 'checked' : ''}> mark spelling-only differences separately</label></div>
   <div class="legend muted"><span class="d-chg">different word</span><span class="d-add">plus</span><span class="d-del">minus</span><span class="d-orth">spelling only</span><span class="muted">[ ] reconstructed</span></div>`;
-  out += row('MT (WLC)', 'Leningrad Codex', joinHeb(heb));
+  out += row('MT (WLC)', 'Leningrad Codex', joinHeb(heb, new Set(), { b, k }));
   const kq = heb.filter(w => w[3] && w[3].q);
   if (kq.length) out += row('Ketiv / Qere', '', kq.map(w => `<span class="ketiv">${esc(Txt.stripHebAll(w[0].replace(/\//g, '')))}</span> → <b>${esc(hebSurface(w[3].q[0]))}</b>`).join(' · '));
   const notes = heb.flatMap(w => (w[3] && w[3].n) || []);
   if (notes.length) out += row('WLC notes', 'L vs BHS', `<ul class="notes" dir="ltr" style="font-family:var(--ui);font-size:.8em">${[...new Set(notes)].map(n => `<li>${esc(n)}</li>`).join('')}</ul>`, '', 'ltr');
+  if (D.bhs && D.bhs.v[k]) {
+    // BHS (ETCBC) against WLC: words whose consonants or vowels differ (accents ignored)
+    const split = t => t.replace(/\u05BE/g, '\u05BE ').split(/\s+/).filter(x => /[\u05D0-\u05EA]/.test(x));
+    // BHSA writes holam male as holam + vav, WLC as vav + holam; paragraph marks פ/ס stand alone
+    const nrm = x => Txt.hebPointed(x).replace(/\u05B9([\u05B0-\u05BC\u05C1\u05C2]*)\u05D5(?![\u05B0-\u05BC])/g, '$1\u05D5\u05B9').replace(/\u05BE/g, '');
+    const bw = split(D.bhs.v[k]).filter(w => !/^[פס]$/.test(w)), ww = split(heb.map(w => w[0].replace(/\//g, '')).join(' '));
+    const pairs = lcs(bw.map(nrm), ww.map(nrm)), same = new Set(pairs.map(p => p[0]));
+    let nd = 0;
+    const html = bw.map((w, i) => {
+      const disp = esc(S.accents ? w : Txt.stripHebAccents(w));
+      if (same.has(i)) return disp;
+      nd++;
+      return `<span class="${Txt.hebCons(w) === Txt.hebCons(ww[i] || '') ? 'd-orth' : 'd-chg'}" title="WLC: ${esc(Txt.stripHebAccents(ww[i] || ''))}">${disp}</span>`;
+    }).join(' ').replace(/\u05BE /g, '\u05BE');
+    out += row('BHS', 'ETCBC BHSA', html + (nd ? ` <span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em">${nd} word(s) differ from WLC</span>` : ''));
+  }
   if (D.mam && D.mam.v[k]) {
     const mamText = D.mam.v[k];
     const split = t => t.replace(/\u05BE/g, '\u05BE ').split(/\s+/).filter(x => /[\u05D0-\u05EA]/.test(x));
@@ -610,24 +692,26 @@ async function renderWitnesses(body) {
     const mismatch = mw.length !== ww.length ? ' (word division differs)' : '';
     out += row('MAM', 'Aleppo tradition', html + (ndiff || mismatch ? ` <span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em">${ndiff} word(s) pointed differently from WLC${mismatch}</span>` : '') + (D.mam.notes && D.mam.notes[k] ? `<ul class="notes">${D.mam.notes[k].map(n => `<li><span class="muted" dir="ltr">${esc(n[0].replace('x-', ''))}</span> ${esc(n[1])}</li>`).join('')}</ul>` : ''));
   }
-  const wrow = (sig, sub, text) => {
-    const d = diffHTML(base, text, { ortho: S.ortho });
+  const wrow = (sig, sub, text, fragment = false) => {
+    const d = diffHTML(base, text, { ortho: S.ortho, fragment });
     const om = d.omitted.length ? ` <span class="d-del" title="MT words absent here">−${esc(d.omitted.map(i => base[i]).join(' '))}</span>` : '';
-    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${d.nOrth} spelling</span>` : '');
-    return row(sig, sub, d.html + om + summary);
+    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em"> ${d.nOrth} spelling</span>` : '');
+    const lost = d.lost ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em" title="MT words outside the part of the verse this fragment preserves"> · ${d.lost} word${d.lost > 1 ? 's' : ''} not preserved</span>` : '';
+    return row(sig, sub, d.html + om + summary + lost);
   };
   if (D.sp && D.sp.v[k]) out += wrow('Samaritan Pent.', 'Tal & Florentin', D.sp.v[k]) + (D.sp.var && D.sp.var[k] ? row('', 'SP edition notes', `<ul class="notes">${D.sp.var[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : '');
-  if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t);
+  if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t, true);
   else if (CMAP.dss.books.some(x => x.id === b)) out += row('DSS', '', '<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.8em">not preserved in the scrolls</span>');
-  if (D.lxx && D.lxx.v[k]) out += row('LXX', 'Rahlfs', verseHTML('lxx', D.lxx.v[k]) + (D.lxx.orig && D.lxx.orig[k] ? ` <span class="orig muted">(LXX ${esc(D.lxx.orig[k])})</span>` : ''), 'gr', 'ltr');
+  if (D.lxx && D.lxx.v[k]) out += lxxRow(heb, D.lxx, k, AL && AL.v[k], row);
   if (D.tg && D.tg.v[k]) out += row('Targum', esc((CMAP.tg.books.find(x => x.id === b) || {}).source || '').replace(/^Sefaria: /, '').slice(0, 40), plainHTML(D.tg.v[k], 'tg'), 'tg');
   if (D.tgpj && D.tgpj.v[k]) out += row('Ps.-Jonathan', '', plainHTML(D.tgpj.v[k], 'tgpj'), 'tg');
   if (D.syr && D.syr.v[k]) out += row('Peshitta', 'Leiden (ETCBC)', plainHTML(D.syr.v[k], 'syr'), 'sy');
   if (D.vul && D.vul.v[k]) out += row('Vulgate', 'Clementine', plainHTML(D.vul.v[k], 'vul'), 'la', 'ltr');
   if (D.jps && D.jps.v[k]) out += row('JPS 1917', 'English', esc(D.jps.v[k]), 'en', 'ltr');
-  out += `<p class="muted" style="font-family:var(--ui)">Differences are computed word-by-word on consonants against the MT ketiv. Use <a data-rtab-go="tools">Passage tools → Variant finder</a> to list every verse in a chapter or book where a witness differs.</p></div>`;
+  out += `<p class="muted" style="font-family:var(--ui)">Differences are computed word-by-word on consonants against the MT ketiv. Use <a data-rtab-go="tools">Passage tools → Variant finder</a> to list every verse in a chapter or book where a witness differs. The LXX is lined up with the MT by an automatic word alignment learned from the whole LXX: a plus is a Greek word with no Hebrew counterpart, a minus a Hebrew word the Greek doesn't render, and an unusual rendering a Greek word rarely used for that Hebrew word. These are leads for a different Hebrew Vorlage or a free translation, not reconstructed readings.</p></div>`;
   body.innerHTML = out;
   $('#orthChk').onchange = e => { S.ortho = e.target.checked; saveS(); renderWitnesses(body); };
+  const la = $('#lxxAlignChk', body); if (la) la.onchange = e => { S.lxxAlign = e.target.checked; saveS(); renderWitnesses(body); };
   const g = $('[data-rtab-go]', body); if (g) g.onclick = () => { ST.rtab = 'tools'; renderReader(); };
 }
 
@@ -733,7 +817,7 @@ async function renderTools(body) {
   const { b, c } = ST.ref;
   body.innerHTML = `<div class="tools">
     <div class="card" style="margin-bottom:12px"><h3>Variant finder</h3>
-      <div class="row">Compare MT with <select id="vfW"><option value="sp">Samaritan Pentateuch</option><option value="dss">Dead Sea Scrolls</option><option value="mam">MAM (pointing)</option></select>
+      <div class="row">Compare MT with <select id="vfW"><option value="sp">Samaritan Pentateuch</option><option value="dss">Dead Sea Scrolls</option><option value="mam">MAM (pointing)</option><option value="lxx">Septuagint (word alignment)</option></select>
       in <select id="vfR"><option value="ch">${esc(bookName(b))} ${c}</option><option value="bk">all of ${esc(bookName(b))}</option></select>
       <label class="muted"><input type="checkbox" id="vfO" checked> ignore spelling-only</label>
       <button id="vfRun" class="primary">Find</button></div><div id="vfOut" class="muted">Lists every verse where the witness differs from the MT.</div></div>
@@ -757,7 +841,23 @@ async function renderTools(body) {
   $('#vfRun').onclick = async () => {
     const wit = $('#vfW').value, whole = $('#vfR').value === 'bk', ign = $('#vfO').checked;
     $('#vfOut').innerHTML = '<span class="spinner"></span>';
-    const [H, W] = await Promise.all([loadBook('heb', b), loadBook(wit, b)]);
+    const [H, W, AL] = await Promise.all([loadBook('heb', b), loadBook(wit, b), wit === 'lxx' ? getJSON(`align/${b}.json`).catch(() => null) : null]);
+    if (wit === 'lxx') {
+      if (!W || !AL) { $('#vfOut').innerHTML = `<span class="muted">No MT–LXX alignment for ${esc(bookName(b))}.</span>`; return; }
+      const out = [];
+      const hw = w => Txt.stripHebAll(w[0].split('/').join(''));
+      for (const k in AL.v) {
+        if (!whole && +k.split(':')[0] !== c) continue;
+        const [, M = [], P = [], U = []] = AL.v[k];
+        if (!(M.length + P.length + U.length)) continue;
+        const g = W.v[k] || [], heb = H.v[k] || [];
+        const bits = [P.length && `<span class="d-add">+${esc(P.map(j => g[j][0]).join(' '))}</span>`, M.length && `<span class="d-del he" dir="rtl">−${esc(M.map(i => hw(heb[i])).join(' '))}</span>`, U.length && `<span class="d-chg">${esc(U.map(j => g[j][0]).join(' '))}</span>`].filter(Boolean);
+        out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">LXX</b> <span class="gr" style="font-size:1em">${bits.join(' ')}</span></div>`);
+      }
+      $('#vfOut').innerHTML = out.length ? `<div class="muted">${out.length} verses where the LXX may differ (automatic alignment: plus, minus, unusual rendering). Click a reference to open the witness view.</div>${out.join('')}` : 'No differences found.';
+      $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => { ST.rtab = 'witness'; renderReader(); }, 0)));
+      return;
+    }
     if (!W) { $('#vfOut').innerHTML = `<span class="muted">${esc(CMAP[wit].name)} has no text for ${esc(bookName(b))}.</span>`; return; }
     const out = [];
     for (const k in H.v) {
@@ -773,8 +873,8 @@ async function renderTools(body) {
       const base = consWords(heb.map(w => w[0]).join(' ').replace(/\//g, ''));
       const texts = wit === 'dss' ? val : [['SP', val]];
       for (const [sig, t] of texts) {
-        const d = diffHTML(base, t, { ortho: true });
-        const real = d.nChg + d.nAdd + (wit === 'dss' ? 0 : d.omitted.length);
+        const d = diffHTML(base, t, { ortho: true, fragment: wit === 'dss' });
+        const real = d.nChg + d.nAdd + d.omitted.length;
         if (real || (!ign && d.nOrth)) out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">${esc(sig)}</b> <span class="he" style="font-size:1em">${d.html}</span></div>`);
       }
     }
@@ -828,6 +928,11 @@ const B_FIELDS = {
     ['prefix', 'Prefix', ['', 'and', 'the', 'prep', 'interrogative', 'relative', 'none']],
     ['suffix', 'Suffix', ['', 'any', 'none', 'pronominal', '1cs', '2ms', '2fs', '3ms', '3fs', '1cp', '2mp', '2fp', '3mp', '3fp', 'directional', 'paragogic']],
     ['lang', 'Language', ['', 'hebrew', 'aramaic']], ['freq', 'Lemma frequency', 'text'],
+    ['function', 'Phrase function (syntax)', ['', 'subject', 'object', 'predicate', 'complement', 'adjunct', 'predicate-complement', 'time', 'location', 'modifier', 'negation', 'vocative', 'question', 'fronted', 'relative', 'conjunction', 'interjection']],
+    ['phrase', 'Phrase type (syntax)', ['', 'NP', 'VP', 'PP', 'CP', 'AdvP', 'AdjP', 'PrNP', 'NegP', 'pronoun', 'InrP', 'InjP']],
+    ['clause', 'Clause type (syntax)', ['', 'wayyiqtol', 'weqatal', 'qatal', 'yiqtol', 'imperative', 'nominal', 'verbless', 'participle', 'infinitive-construct', 'infinitive-absolute', 'casus-pendens', 'ellipsis', 'vocative', '— exact —', 'Way0', 'WayX', 'WQt0', 'WQtX', 'xQt0', 'xQtX', 'XQtl', 'WXQt', 'xYq0', 'xYqX', 'XYqt', 'WXYq', 'ZIm0', 'NmCl', 'AjCl', 'Ptcp', 'InfC', 'InfA', 'CPen', 'Ellp']],
+    ['clausekind', 'Clause kind (syntax)', ['', 'verbal', 'nominal', 'without-predicate']],
+    ['rela', 'Clause relation (syntax)', ['', 'object', 'subject', 'attributive', 'adjunct', 'coordinated', 'complement', 'resumptive', 'predicate-complement']],
   ],
   lxx: [
     ['word', 'Word / form', 'text'], ['lemma', 'Lemma', 'text'], ['gloss', 'English gloss', 'text'],
@@ -845,7 +950,7 @@ function renderBuilder() {
   const box = $('#bSlots');
   if (!slots.length) slots.push(newSlot());
   const F = bFields();
-  box.innerHTML = slots.map((s, i) => `${i ? `<div class="rel"><select data-rel="${i}"><option value="next" ${s.rel === 'next' ? 'selected' : ''}>then next word</option><option value="within" ${s.rel === 'within' ? 'selected' : ''}>then within…</option><option value="any" ${s.rel === 'any' ? 'selected' : ''}>anywhere in verse</option></select>${s.rel === 'within' ? `<input type="number" min="1" max="50" data-within="${i}" value="${s.within}" style="width:4em"> words` : ''}</div>` : ''}
+  box.innerHTML = slots.map((s, i) => `${i ? `<div class="rel"><select data-rel="${i}"><option value="next" ${s.rel === 'next' ? 'selected' : ''}>then next word</option><option value="within" ${s.rel === 'within' ? 'selected' : ''}>then within…</option><option value="any" ${s.rel === 'any' ? 'selected' : ''}>anywhere in verse</option>${ST.corpus === 'heb' ? `<option value="clause" ${s.rel === 'clause' ? 'selected' : ''}>in the same clause</option><option value="phrase" ${s.rel === 'phrase' ? 'selected' : ''}>in the same phrase</option>` : ''}</select>${s.rel === 'within' ? `<input type="number" min="1" max="50" data-within="${i}" value="${s.within}" style="width:4em"> words` : ''}</div>` : ''}
     <div class="slot"><h4>Word ${i + 1} ${slots.length > 1 ? `<a data-del="${i}" title="remove">✕</a>` : ''}</h4>${F.map(([k, label, type, cls]) => `<label for="b_${i}_${k}">${label}</label>${Array.isArray(type)
       ? `<select id="b_${i}_${k}" data-s="${i}" data-k="${k}">${type.map(o => `<option ${o.startsWith('—') ? 'disabled' : ''} value="${o}" ${s.f[k] === o ? 'selected' : ''} title="${esc(Gloss.long(o))}">${o || '—'}${Gloss.short(o) ? ' – ' + esc(Gloss.short(o)) : ''}</option>`).join('')}</select>`
       : `<input id="b_${i}_${k}" data-s="${i}" data-k="${k}" class="${cls === 'heb' ? 'heb-in' : ''}" value="${esc(s.f[k] || '')}" ${k === 'freq' ? 'placeholder="e.g. 1 or <5"' : ''}>`}`).join('')}
@@ -863,7 +968,7 @@ function builderQuery() {
   return slots.map((s, i) => {
     const conds = Object.entries(s.f).filter(([, v]) => v && v.trim()).map(([k, v]) => (s.negKey === k ? '!' : '') + (k === 'word' ? v.trim() : `${k}:${v.trim().replace(/\s+/g, '-')}`));
     const term = conds.length === 0 ? '*' : conds.length === 1 ? conds[0] : `[${conds.join(' ')}]`;
-    const rel = i === 0 ? '' : s.rel === 'next' ? ' ' : s.rel === 'any' ? ' & ' : ` ~${s.within} `;
+    const rel = i === 0 ? '' : s.rel === 'next' ? ' ' : s.rel === 'any' ? ' & ' : s.rel === 'clause' ? ' @clause ' : s.rel === 'phrase' ? ' @phrase ' : ` ~${s.within} `;
     return rel + term;
   }).join('');
 }
@@ -987,6 +1092,7 @@ function openHelp() {
   <tr><td><code>"ויאמר אלהים"</code> or <code>ויאמר אלהים</code></td><td>words in sequence</td></tr>
   <tr><td><code>A ~3 B</code></td><td>B within 3 words after A</td></tr>
   <tr><td><code>A &amp; B</code></td><td>A and B anywhere in the same verse</td></tr>
+  <tr><td><code>A @clause B</code>, <code>A @phrase B</code></td><td>A and B in the same clause or phrase, in any order (Hebrew Bible, BHSA syntax)</td></tr>
   <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on one word</td></tr>
   <tr><td><code>!cond</code></td><td>NOT (e.g. <code>[root:ברא !stem:qal]</code>)</td></tr>
   <tr><td><code>a|b</code></td><td>OR inside a field (e.g. <code>stem:piel|pual</code>)</td></tr>
@@ -1006,6 +1112,16 @@ function openHelp() {
   <tr><td><code>freq:</code></td><td>lemma frequency in the Bible: <code>freq:1</code> (hapax legomena), <code>freq:&lt;5</code>, <code>freq:2-10</code></td></tr>
   <tr><td><code>morph:</code></td><td>raw OSHB code with wildcards: <code>morph:Vqp3*</code></td></tr>
   </table>
+  <h3>Syntax (Hebrew Bible, from the ETCBC BHSA)</h3>
+  <p>Every word carries the syntax of the phrase and clause it belongs to. A word inside a subject phrase matches <code>function:subject</code>, and so on. In clause codes, W = we-, Z = verb first, x = another element before the verb, X = an explicit subject, 0 = no explicit subject (e.g. <code>WayX</code> wayyiqtol with an explicit subject, <code>XQtl</code> subject + qatal).</p>
+  <table>
+  <tr><td><code>function:</code></td><td>phrase function: subject, object, predicate, complement, adjunct, predicate-complement, time, location, modifier, negation, vocative, question, fronted, relative, conjunction… or the ETCBC code (Subj, Objc, Pred, PreC, PreO, Cmpl, Adju…)</td></tr>
+  <tr><td><code>phrase:</code></td><td>phrase type: NP, VP, PP, CP, AdvP, AdjP, PrNP (proper name), NegP, pronoun…</td></tr>
+  <tr><td><code>clause:</code></td><td>clause type: wayyiqtol, weqatal, qatal, yiqtol, imperative, nominal, verbless, participle, infinitive, casus-pendens… or the exact ETCBC code (Way0, WayX, xQtX, NmCl, InfC…)</td></tr>
+  <tr><td><code>clausekind:</code></td><td>verbal, nominal, without-predicate</td></tr>
+  <tr><td><code>rela:</code></td><td>how the clause relates to its mother clause: object, subject, attributive, adjunct, coordinated, complement, resumptive</td></tr>
+  </table>
+  <p>Examples: <code>function:subject+lemma:יהוה</code> (YHWH as subject) · <code>[pos:verb stem:hiphil] @clause [function:object lemma:אלהים]</code> · <code>[clause:nominal function:predicate-complement pos:adjective]</code> · <code>lemma:ירא @clause [function:object lemma:יהוה]</code></p>
   <p>Ketiv/qere: both the written and the read form are searched.</p>
   <h3>Greek fields (LXX)</h3>
   <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
