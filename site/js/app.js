@@ -481,25 +481,33 @@ function diffHTML(baseWords, witText, opts = {}) {
   // pair unmatched runs between anchors
   const cls = new Array(toks.length).fill('');
   const omitted = [];
+  let lost = 0;
   const anchors = [[-1, -1], ...pairs, [baseWords.length, toks.length]];
   for (let a = 0; a < anchors.length - 1; a++) {
     const [b0, w0] = anchors[a], [b1, w1] = anchors[a + 1];
     const bs = [], ws = [];
     for (let i = b0 + 1; i < b1; i++) if (!matchedB.has(i)) bs.push(i);
     for (let j = w0 + 1; j < w1; j++) if (!matchedW.has(j)) ws.push(j);
+    // A fragment (DSS) only preserves part of the verse: MT words before its first word or after
+    // its last word are lost, not omitted. In the leading run, line the witness words up with the
+    // end of the MT run, and count none of the uncovered MT words as minuses.
+    const lead = opts.fragment && a === 0, trail = opts.fragment && a === anchors.length - 2;
+    const off = lead ? Math.max(0, bs.length - ws.length) : 0;
     ws.forEach((j, k) => {
       if (!norm[j]) return;
-      if (k < bs.length) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bs[k]]) ? 'd-orth' : 'd-chg';
+      const bi = bs[k + off];
+      if (bi !== undefined) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bi]) ? 'd-orth' : 'd-chg';
       else cls[j] = 'd-add';
     });
-    bs.slice(ws.length).forEach(i => omitted.push(i));
+    const rest = lead ? bs.slice(0, off) : bs.slice(ws.length);
+    if (lead || trail) lost += rest.length; else rest.forEach(i => omitted.push(i));
   }
   const html = toks.map((t, j) => {
     const c = recon[j] ? 'muted' : cls[j];
     return c ? `<span class="${c}" ${cls[j] === 'd-chg' ? 'title="differs from MT"' : cls[j] === 'd-orth' ? 'title="spelling only (matres lectionis)"' : cls[j] === 'd-add' ? 'title="plus against MT"' : ''}>${esc(t)}</span>` : esc(t);
   }).join(' ');
   const counted = cls.filter((c, j) => c && !recon[j]);
-  return { html, omitted, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
+  return { html, omitted, lost, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
 }
 async function renderWitnesses(body) {
   const { b, c, v } = ST.ref;
@@ -536,14 +544,15 @@ async function renderWitnesses(body) {
     const mismatch = mw.length !== ww.length ? ' (word division differs)' : '';
     out += row('MAM', 'Aleppo tradition', html + (ndiff || mismatch ? ` <span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em">${ndiff} word(s) pointed differently from WLC${mismatch}</span>` : '') + (D.mam.notes && D.mam.notes[k] ? `<ul class="notes">${D.mam.notes[k].map(n => `<li><span class="muted" dir="ltr">${esc(n[0].replace('x-', ''))}</span> ${esc(n[1])}</li>`).join('')}</ul>` : ''));
   }
-  const wrow = (sig, sub, text) => {
-    const d = diffHTML(base, text, { ortho: S.ortho });
+  const wrow = (sig, sub, text, fragment = false) => {
+    const d = diffHTML(base, text, { ortho: S.ortho, fragment });
     const om = d.omitted.length ? ` <span class="d-del" title="MT words absent here">−${esc(d.omitted.map(i => base[i]).join(' '))}</span>` : '';
-    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${d.nOrth} spelling</span>` : '');
-    return row(sig, sub, d.html + om + summary);
+    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em"> ${d.nOrth} spelling</span>` : '');
+    const lost = d.lost ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em" title="MT words outside the part of the verse this fragment preserves"> · ${d.lost} word${d.lost > 1 ? 's' : ''} not preserved</span>` : '';
+    return row(sig, sub, d.html + om + summary + lost);
   };
   if (D.sp && D.sp.v[k]) out += wrow('Samaritan Pent.', 'Tal & Florentin', D.sp.v[k]) + (D.sp.var && D.sp.var[k] ? row('', 'SP edition notes', `<ul class="notes">${D.sp.var[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : '');
-  if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t);
+  if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t, true);
   else if (CMAP.dss.books.some(x => x.id === b)) out += row('DSS', '', '<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.8em">not preserved in the scrolls</span>');
   if (D.lxx && D.lxx.v[k]) out += row('LXX', 'Rahlfs', verseHTML('lxx', D.lxx.v[k]) + (D.lxx.orig && D.lxx.orig[k] ? ` <span class="orig muted">(LXX ${esc(D.lxx.orig[k])})</span>` : ''), 'gr', 'ltr');
   if (D.tg && D.tg.v[k]) out += row('Targum', esc((CMAP.tg.books.find(x => x.id === b) || {}).source || '').replace(/^Sefaria: /, '').slice(0, 40), plainHTML(D.tg.v[k], 'tg'), 'tg');
@@ -693,8 +702,8 @@ async function renderTools(body) {
       const base = consWords(heb.map(w => w[0]).join(' ').replace(/\//g, ''));
       const texts = wit === 'dss' ? val : [['SP', val]];
       for (const [sig, t] of texts) {
-        const d = diffHTML(base, t, { ortho: true });
-        const real = d.nChg + d.nAdd + (wit === 'dss' ? 0 : d.omitted.length);
+        const d = diffHTML(base, t, { ortho: true, fragment: wit === 'dss' });
+        const real = d.nChg + d.nAdd + d.omitted.length;
         if (real || (!ign && d.nOrth)) out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">${esc(sig)}</b> <span class="he" style="font-size:1em">${d.html}</span></div>`);
       }
     }
