@@ -35,7 +35,7 @@ header#top { display: flex; align-items: center; gap: 12px; padding: 8px 12px; b
 .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; }
 .logo { font-family: var(--heb); font-size: 26px; color: var(--accent); line-height: 1; }
 #searchForm { display: flex; gap: 6px; flex: 1; align-items: center; min-width: 300px; flex-wrap: wrap; }
-.qwrap { flex: 1; display: flex; position: relative; min-width: 260px; }
+.qwrap { flex: 1; display: flex; position: relative; min-width: 200px; }
 #q { flex: 1; font-size: 1.05em; padding: 6px 36px 6px 10px; unicode-bidi: plaintext; }
 #kbdBtn { position: absolute; right: 3px; top: 3px; bottom: 3px; border: none; background: transparent; }
 .top-right { display: flex; gap: 6px; }
@@ -224,3 +224,53 @@ dialog td, dialog th { border-bottom: 1px solid var(--line); padding: 3px 8px; t
   body { overflow: visible; display: block; }
   .pane-body { overflow: visible; }
 }
+
+/* buttons that are links */
+.btnlink { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; color: var(--ink); background: var(--panel); }
+.btnlink:hover { background: var(--hover); text-decoration: none; }
+.tour-cta { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+/* guided tour */
+#tourSpot { position: fixed; z-index: 90; border-radius: 8px; box-shadow: 0 0 0 9999px rgba(10, 10, 20, .5); pointer-events: none; transition: all .25s ease; outline: 2px solid var(--accent); display: none; }
+#tourBox { position: fixed; z-index: 91; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.3); padding: 14px 16px; line-height: 1.5; font-size: .95em; }
+#tourBox:empty { display: none; }
+#tourBox h3 { margin: 4px 0 6px; font-size: 1.1em; }
+#tourBox code { unicode-bidi: plaintext; }
+.tour-ch { font-size: .78em; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.tour-nav { display: flex; gap: 6px; align-items: center; margin-top: 12px; }
+.tour-nav .link { border: none; background: none; color: var(--muted); padding: 4px 0; }
+.tour-chs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.tour-chs button { font-size: .72em; padding: 2px 6px; }
+body.touring #kbd { display: none; }
+
+/* ---------------- simple / advanced mode ---------------- */
+body.simple .adv { display: none !important; }
+.lbl-simple { display: none; }
+body.simple .lbl-simple { display: inline; }
+body.simple .lbl-adv { display: none; }
+.modesw { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.modesw button { border: none; border-radius: 0; padding: 4px 10px; }
+.modesw button + button { border-left: 1px solid var(--line); }
+.modesw button.on { background: var(--accent); color: #fff; font-weight: 600; }
+html[data-theme="dark"] .modesw button.on { color: #1b1b1b; }
+abbr.term { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+.parse.gl { color: var(--accent-2); font-style: italic; font-family: var(--ui); }
+.hint { margin: 8px 10px; padding: 8px 12px; background: var(--sel); border-left: 3px solid var(--accent); border-radius: 4px; font-size: .92em; }
+.hint a { margin-left: 6px; font-weight: 500; }
+ul.sugg { text-align: left; display: inline-block; margin: 10px auto; line-height: 1.9; }
+.hero { text-align: center; max-width: 640px; margin: 10px auto 18px; }
+.hero h2 { font-size: 1.45em; margin: 6px 0; }
+.hero p { color: var(--muted); line-height: 1.55; }
+.hero .tour-cta { justify-content: center; }
+.wcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 0 4px 14px; }
+.wcard { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.wcard p { margin: 4px 0 10px; }
+.wc-h { display: flex; align-items: center; gap: 8px; font-size: 1.05em; }
+.wc-i { font-size: 1.3em; }
+.wc-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { border-radius: 999px; padding: 3px 12px; font-size: .9em; }
+.pill bdi { font-family: var(--heb); font-size: 1.1em; }
+.pill:hover { border-color: var(--accent); color: var(--accent); }
+.center { text-align: center; }
+body.simple #q { font-size: 1.1em; }
+#corpus { max-width: 210px; }
+#scope { max-width: 150px; }
