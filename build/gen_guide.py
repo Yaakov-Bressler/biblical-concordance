@@ -61,11 +61,14 @@ sec('syntax', 'Words, phrases and combinations', f'''
 <tr><td><code>ויאמר אלהים</code></td><td>words in sequence (quotes optional)</td></tr>
 <tr><td><code>A ~3 B</code></td><td>B within 3 words after A</td></tr>
 <tr><td><code>A &amp; B</code></td><td>A and B anywhere in the same verse</td></tr>
+<tr><td><code>A ~~5 B</code></td><td>B within 5 words before <i>or</i> after A, across verse boundaries (same book)</td></tr>
+<tr><td><code>A &amp;1 B</code></td><td>B in the same verse as A or the verse before or after</td></tr>
+<tr><td><code>lemma:=1</code> <code>root:=1</code></td><td>same lemma / root as word 1 (paronomasia, cognate accusative)</td></tr>
 <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on the <i>same</i> word</td></tr>
 <tr><td><code>!cond</code></td><td>NOT: <code>[root:ברא !stem:qal]</code></td></tr>
 <tr><td><code>a|b</code></td><td>OR inside a field: <code>stem:piel|pual</code></td></tr>
 </table>
-<p>{T('heb','lemma:חסד & lemma:אמת')} {T('heb','lemma:דבר ~3 lemma:יהוה')} {T('heb','ויאמר אלהים')}</p>''')
+<p>{T('heb','lemma:חסד & lemma:אמת')} {T('heb','lemma:דבר ~3 lemma:יהוה')} {T('heb','lemma:חסד &1 lemma:אמת')} {T('heb','[form:infinitive-absolute] ~2 [pos:verb lemma:=1]')} {T('heb','ויאמר אלהים')}</p>''')
 
 sec('grammar', 'Grammatical searches (Hebrew)', f'''
 <p>Every Hebrew word carries the Open Scriptures morphology, so you can search by any part of the parsing.</p>
@@ -87,10 +90,10 @@ sec('grammar', 'Grammatical searches (Hebrew)', f'''
 <tr><td><code>suffix:</code></td><td>any, none, pronominal, directional, paragogic, or a person: <code>suffix:3ms</code></td></tr>
 <tr><td><code>prefix:</code></td><td>and, the, prep, interrogative, relative, none</td></tr>
 <tr><td><code>lang:</code></td><td>hebrew or aramaic</td></tr>
-<tr><td><code>freq:</code></td><td>how often the lemma occurs: <code>freq:1</code> (hapax legomena), <code>freq:&lt;5</code>, <code>freq:2-10</code></td></tr>
+<tr><td><code>freq:</code></td><td>how often the word (BDB lexeme) occurs: <code>freq:1</code> (hapax legomena; <code>[freq:1 !pos:name]</code> leaves out names), <code>freq:&lt;5</code>, <code>freq:2-10</code></td></tr>
 <tr><td><code>morph:</code></td><td>raw OSHB code with wildcards: <code>morph:Vqp3*</code></td></tr>
 </table>
-<p>{T('heb','[root:קדש stem:hiphil]')} {T('heb','[stem:niphal form:participle suffix:none]')} {T('heb','freq:1')} {T('heb','lang:aramaic+pos:verb')}</p>
+<p>{T('heb','[root:קדש stem:hiphil]')} {T('heb','[stem:niphal form:participle suffix:none]')} {T('heb','[freq:1 !pos:name]')} {T('heb','lang:aramaic+pos:verb')}</p>
 <div class="tip">Ketiv and qere are both searched, so a word found only in the qere still turns up.</div>
 {SHOW('grammar')}''')
 
@@ -248,7 +251,7 @@ sec('sources', 'Sources and licenses', '''
 <ul>
 <li><b>Masoretic Text</b>: Westminster Leningrad Codex with Open Scriptures morphology (CC BY 4.0).</li>
 <li><b>MAM</b> (Miqra according to the Masorah): CC BY-SA 4.0.</li>
-<li><b>Lexicon</b>: Open Scriptures Hebrew Lexicon with Brown–Driver–Briggs and Strong's (CC BY 4.0 / public domain). AlHatorah's BDB has no open download, so the Open Scriptures BDB is used.</li>
+<li><b>Lexicon</b>: Open Scriptures Hebrew Lexicon with Brown–Driver–Briggs and Strong's (CC BY 4.0 / public domain). AlHatorah's BDB has no open download, so the Open Scriptures BDB is used (an outline of senses; most long entries omit BDB's verse citations). Hebrew glosses: STEPBible.org TBESH, Tyndale House Cambridge (CC BY 4.0).</li>
 <li><b>Septuagint</b>: CenterBLC/CCAT morphology (CC BY-NC 4.0).</li>
 <li><b>Peshitta</b>, <b>Dead Sea Scrolls</b>, <b>Samaritan Pentateuch</b>: ETCBC and DT-UCPH editions (CC BY-NC).</li>
 <li><b>Targum Onkelos/Jonathan, Targum Pseudo-Jonathan</b> and their English translations, <b>JPS 1917</b>: Sefaria (license per text).</li>

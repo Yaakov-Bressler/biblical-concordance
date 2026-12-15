@@ -20,7 +20,7 @@
   <form id="searchForm" autocomplete="off">
     <select id="corpus" title="Text to search"></select>
     <div class="qwrap">
-      <input id="q" type="search" spellcheck="false" placeholder="Search… e.g. root:ברא stem:niphal   or   [lemma:אמר] ~3 [lemma:יהוה]" aria-label="Search query">
+      <input id="q" type="search" spellcheck="false" placeholder="Search… e.g. [root:ברא stem:niphal]   or   [lemma:אמר] ~3 [lemma:יהוה]" aria-label="Search query">
       <button type="button" id="kbdBtn" class="icon" title="Hebrew keyboard">⌨</button>
     </div>
     <select id="scope" class="adv" title="Search range"></select>
@@ -73,6 +73,7 @@
       </select>
       <button id="exportBtn" class="icon adv" title="Export results (CSV)">⤓</button>
     </div>
+    <div id="qplan" class="qplan" hidden></div>
     <div id="resultsBody" class="pane-body">
       <div id="welcome"></div>
     </div>

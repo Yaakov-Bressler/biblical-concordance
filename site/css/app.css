@@ -169,6 +169,7 @@ table.mat td.z { color: var(--line); }
 .d-del { background: var(--del); border-radius: 3px; text-decoration: line-through; }
 .d-chg { background: var(--chg); border-radius: 3px; }
 .d-orth { background: var(--orth); border-radius: 3px; }
+.recon { color: var(--muted); font-style: italic; }
 .algrid { display: flex; flex-wrap: wrap; gap: 6px 4px; }
 .alc { display: inline-flex; flex-direction: column; align-items: center; padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; }
 .alc .he { font-size: 1.05em; }
@@ -246,6 +247,11 @@ dialog td, dialog th { border-bottom: 1px solid var(--line); padding: 3px 8px; t
 .tour-chs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
 .tour-chs button { font-size: .72em; padding: 2px 6px; }
 body.touring #kbd { display: none; }
+/* how the query was read */
+.qplan { padding: 4px 14px 6px; font-size: .85em; line-height: 1.6; border-bottom: 1px solid var(--line); }
+.qplan .qw { white-space: normal; }
+.qplan .qhint { display: block; color: var(--accent, #8a4b16); }
+.qplan a { cursor: pointer; text-decoration: underline; }
 
 /* ---------------- simple / advanced mode ---------------- */
 body.simple .adv { display: none !important; }

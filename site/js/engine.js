@@ -56,6 +56,7 @@ async function buildIndex(cid, progress) {
   let F = new Int32Array(cap), PF = new Int32Array(cap), LM = new Int32Array(cap), MO = new Int32Array(cap), VI = new Int32Array(cap);
   const verses = []; // {b: bookIdx, k, s: start, e: end}
   const alt = new Map(); // token -> {f, pf, l, m} (qere)
+  const recon = new Map(); // DSS: token -> 1 partly / 2 wholly reconstructed by the editors
   const disp = []; // display text per token (strings)
   forms.id(''); pforms.id(''); lemmas.id(''); morphs.id('');
   const bookTokens = new Int32Array(books.length);
@@ -72,8 +73,13 @@ async function buildIndex(cid, progress) {
         // DSS: [[scroll, text], ...] -> one pseudo-verse per scroll
         for (const [sc, txt] of val) {
           const s2 = n;
+          let inBr = false;
           for (const t of Txt.tokenize(txt)) {
             if (n >= cap) { cap *= 2; F = growI32(F, cap); PF = growI32(PF, cap); LM = growI32(LM, cap); MO = growI32(MO, cap); VI = growI32(VI, cap); }
+            // a word is "reconstructed" when none of its letters survive outside [ ]
+            let pres = false, rec = false;
+            for (const ch of t) { if (ch === '[') inBr = true; else if (ch === ']') inBr = false; else if (/[\u05D0-\u05EA]/.test(ch)) { if (inBr) rec = true; else pres = true; } }
+            if (rec) recon.set(n, pres ? 1 : 2);
             F[n] = forms.id(norm(t)); PF[n] = 0; LM[n] = 0; MO[n] = 0; disp.push(t); VI[n] = verses.length; n++;
           }
           verses.push({ b: bi, k, s: s2, e: n, sc });
@@ -113,7 +119,7 @@ async function buildIndex(cid, progress) {
   for (let i = 0; i < n; i++) formFreq[F[i]]++;
   const idx = {
     cid, man, script, norm, books, n, F, PF, LM, MO, VI, verses, alt, disp, forms: forms.list, pforms: pforms.list,
-    lemmas: lemmas.list, morphs: morphs.list, lemFreq, formFreq, bookTokens,
+    lemmas: lemmas.list, morphs: morphs.list, lemFreq, formFreq, bookTokens, recon,
     verseByKey: null,
   };
   // verse lookup by "Book c:v"
@@ -206,7 +212,9 @@ function getIndex(cid, reqId) {
 /* Query grammar:
    query   := term (sep term)*
    term    := '[' cond+ ']' | cond('+'cond)* | '"' words '"'
-   sep     := whitespace (adjacent) | '~N' (within N words, in order) | '&' (anywhere in same verse) | '..' (same as ~99)
+   sep     := whitespace (adjacent) | '~N' (within N words after, same verse) | '~~N' (within N words
+              before or after, across verse boundaries in the same book) | '&' (anywhere in same verse)
+              | '&N' (within N verses before or after, same book) | '..' (same as ~99)
               | '@clause' / '@phrase' (anywhere in the same clause / phrase, Hebrew Bible only; BHSA syntax)
    cond    := ['!'] [key ':'] value ('|' value)*
 */
@@ -222,7 +230,8 @@ function tokenizeQuery(q) {
       body.split(/\s+/).filter(Boolean).forEach((w, wi) => { if (wi) out.push({ t: 'gap', max: 1 }); out.push({ t: 'term', body: [w] }); });
       i = j < 0 ? q.length : j + 1; continue;
     }
-    if (c === '&') { out.push({ t: 'gap', any: true }); i++; continue; }
+    if (c === '&') { const m = /^&(\d+)/.exec(q.slice(i)); out.push(m ? { t: 'gap', verses: +m[1] } : { t: 'gap', any: true }); i += m ? m[0].length : 1; continue; }
+    if (q.startsWith('~~', i)) { const m = /^~~(\d+)/.exec(q.slice(i)); out.push({ t: 'gap', near: m ? +m[1] : 5 }); i += m ? m[0].length : 2; continue; }
     if (c === '~') { const m = /^~(\d+)/.exec(q.slice(i)); out.push({ t: 'gap', max: m ? +m[1] : 5 }); i += m ? m[0].length : 1; continue; }
     if (q.startsWith('..', i)) { out.push({ t: 'gap', max: 999 }); i += 2; continue; }
     if (c === '@') {
@@ -285,6 +294,17 @@ function compileCond(ix, c, errors) {
       return { col: pointed ? 'PF' : 'F', mask };
     }
     const norm = isLxx ? Txt.greek : ix.norm;
+    if (ix.cid === 'tg' || ix.cid === 'tgpj') {
+      // The Targumim write the divine name יְיָ (with prefixes דַּייָ, וַייָ…); let יהוה, ייי or יי find it
+      const DN = /^[ודלבמכ]{0,2}(יי|ייי|יהוה)$/;
+      if (vals.some(v => /^(יהוה|ייי|יי)$/.test(Txt.hebCons(v)))) {
+        const mask = mk(ix.forms.length);
+        ix.forms.forEach((f, i) => { if (f && DN.test(f)) mask[i] = 1; });
+        const rest = vals.filter(v => !/^(יהוה|ייי|יי)$/.test(Txt.hebCons(v)));
+        if (rest.length) { const m2 = compileCond(ix, { key, neg: false, vals: rest }, errors); if (m2) m2.mask.forEach((x, i) => { if (x) mask[i] = 1; }); }
+        return { col: 'F', mask };
+      }
+    }
     const res = vals.map(v => wildRe(v.split(/[*?]/).map(norm).reduce((a, p, i, arr) => a, '') || '') );
     // build pattern preserving wildcards
     const pats = vals.map(v => {
@@ -297,10 +317,27 @@ function compileCond(ix, c, errors) {
     void res;
     return { col: 'F', mask };
   }
+  // agreement with an earlier word of the query: lemma:=1, root:=2 (same lemma/root as word 1/2)
+  if ((key === 'lemma' || key === 'root') && c.vals.length === 1 && /^=\d+$/.test(c.vals[0])) {
+    if (!isHeb && !isLxx) { errors.push(`"${key}:=" only works for the Hebrew and Greek tagged texts.`); return null; }
+    if (key === 'root' && !isHeb) { errors.push('"root:=" is only available for the Hebrew Bible.'); return null; }
+    return { agree: key, ref: +c.vals[0].slice(1) - 1 };
+  }
   if (isHeb) return compileHeb(ix, c, errors);
   if (isLxx) return compileLxx(ix, c, errors);
   errors.push(`"${key}:" only works for the Hebrew and Greek tagged texts; ${ix.man.name} supports plain word search.`);
   return null;
+}
+
+const R_LEMMA = []; // homonym reports of the search being compiled
+/* Frequency of a lexeme, not of a Strong's number: Strong's sometimes gives one BDB word several
+   numbers (בִּכּוּרָה 1063/1073, בֹּסֶר 1154/1155), which made each look like a hapax. */
+let LEXFREQ = null;
+function lexemeFreq() {
+  if (LEXFREQ) return LEXFREQ;
+  LEXFREQ = new Map();
+  for (const k in HEBLEX.lemmas) { const l = HEBLEX.lemmas[k]; if (l[4]) LEXFREQ.set(l[4], (LEXFREQ.get(l[4]) || 0) + l[7]); }
+  return LEXFREQ;
 }
 
 function rangeTest(v) {
@@ -370,6 +407,13 @@ function compileHeb(ix, c, errors) {
       const tests = vals.map(v => {
         v = v.replace(/^H/i, '');
         if (/^\d+[a-z]?$/.test(v)) return k => (/[a-z]$/.test(v) ? k === v : k.replace(/[a-z]$/, '') === v);
+        if (!/[*?]/.test(v) && key === 'lemma') {
+          // a consonantal lemma can stand for several dictionary words (חסד I "kindness", II "shame",
+          // the verb): report them so the page can offer to narrow the search
+          const cv = Txt.hebCons(v);
+          const keys = Object.keys(L).filter(k => Txt.hebCons(L[k][0]) === cv);
+          if (keys.length > 1) R_LEMMA.push({ v, keys: keys.map(k => [k, L[k][0], L[k][2], L[k][3], L[k][7]]).sort((a, b) => b[4] - a[4]) });
+        }
         const r = wildRe(Txt.hebCons(v.replace(/\*/g, 'ⴰ').replace(/\?/g, 'ⴱ')).replace(/ⴰ/g, '*').replace(/ⴱ/g, '?'));
         const rr = new RegExp(r.source.replace(/ⴰ/g, '.*').replace(/ⴱ/g, '.'));
         return k => L[k] && rr.test(Txt.hebCons(L[k][0]));
@@ -386,10 +430,11 @@ function compileHeb(ix, c, errors) {
       test = k => L[k] && roots.has(L[k][5]);
     } else if (key === 'gloss') {
       const res = vals.map(v => new RegExp('\\b' + v.replace(/[.+^${}()\\[\]]/g, '\\$&').replace(/\*/g, '\\w*').replace(/\?/g, '\\w') + '\\b', 'i'));
-      test = k => L[k] && res.some(r => r.test(HEBEN && HEBEN[k] ? HEBEN[k] : L[k][3] + ' ' + L[k][6].split(' | KJV:')[0]));
+      test = k => L[k] && res.some(r => r.test((HEBEN && HEBEN[k] ? HEBEN[k] + '; ' : '') + L[k][3] + '; ' + (L[k][8] || '') + '; ' + L[k][6].split(' | KJV:')[0]));
     } else {
       const tests = vals.map(rangeTest).filter(Boolean);
-      test = k => { const f = L[k] ? L[k][7] : 0; return tests.some(t => t(f)); };
+      const LF = lexemeFreq();
+      test = k => { const f = L[k] ? (L[k][4] ? LF.get(L[k][4]) : L[k][7]) : 0; return tests.some(t => t(f)); };
     }
     ix.lemmas.forEach((k, i) => { if (k && test(k)) mask[i] = 1; });
     return { col: 'LM', mask };
@@ -513,29 +558,42 @@ function compileLxx(ix, c, errors) {
   return { col: 'MO', mask };
 }
 
-function compileTerm(ix, term, errors) {
-  const cs = term.conds.map(c => ({ c, m: compileCond(ix, c, errors) })).filter(x => x.m);
+function compileTerm(ix, term, errors, termNo = 0) {
+  const all = term.conds.map(c => ({ c, m: compileCond(ix, c, errors) })).filter(x => x.m);
+  const agrees = all.filter(x => x.m.agree);
+  for (const a of agrees) if (a.m.ref < 0 || a.m.ref >= termNo) errors.push(termNo ? `"${a.c.key}:=${a.m.ref + 1}" in word ${termNo + 1} must point to an earlier word (1–${termNo}).` : `"${a.c.key}:=${a.m.ref + 1}" compares with an earlier word, so it can't be in the first word. Example: [form:infinitive-absolute] ~2 [pos:verb lemma:=1]`);
+  const rootOf = li => { const L = HEBLEX && HEBLEX.lemmas[ix.lemmas[li]]; return L && L[5] ? L[5] : null; };
+  const agreeOk = (t, toks) => agrees.every(({ c, m }) => {
+    const u = toks[m.ref]; if (u === undefined) return false;
+    const same = m.agree === 'lemma' ? (ix.LM[t] !== 0 && ix.LM[t] === ix.LM[u]) : (rootOf(ix.LM[t]) !== null && rootOf(ix.LM[t]) === rootOf(ix.LM[u]));
+    return same !== c.neg;
+  });
+  const cs = all.filter(x => !x.m.agree);
   const cols = cs.map(x => ix[x.m.col]);
   const masks = cs.map(x => x.m.mask);
   const negs = cs.map(x => x.c.neg);
   const colNames = cs.map(x => x.m.col);
   const alt = ix.alt;
   const k = cs.length;
-  return function (t) {
+  return function (t, toks) {
     for (let j = 0; j < k; j++) {
       let ok = masks[j][cols[j][t]] === 1;
       if (!ok && alt.size) { const a = alt.get(t); if (a) ok = masks[j][a[{ F: 'f', PF: 'pf', LM: 'l', MO: 'm' }[colNames[j]]]] === 1; }
       if (ok === negs[j]) return false;
     }
-    return true;
+    return !agrees.length || agreeOk(t, toks || []);
   };
 }
 
 /* ---------- search ---------- */
-async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
+/* recon (Dead Sea Scrolls): 'none' = only words with no reconstructed letters, 'partial' = words
+   with at least one surviving letter (default), 'all' = also words wholly reconstructed. */
+async function search(reqId, { corpus, query, scope, recon = 'partial', maxHits = 200000 }) {
+  if (recon === true) recon = 'all'; else if (recon === false || !recon) recon = 'partial';
   const ix = await getIndex(corpus, reqId);
   if (corpus === 'heb' && !HEBEN && /\b(gloss|meaning|def):/i.test(query)) HEBEN = await getJSON('lex/heb-en.json').catch(() => ({}));
   const t0 = performance.now();
+  R_LEMMA.length = 0;
   const terms = tokenizeQuery(query.trim());
   if (!terms.length) return { error: 'Empty query' };
   if (needsSyntax(query)) {
@@ -543,8 +601,14 @@ async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
     await loadSyntax(ix);
   }
   const errors = [];
-  const preds = terms.map(t => compileTerm(ix, t, errors));
+  let preds = terms.map((t, i) => compileTerm(ix, t, errors, i));
   if (errors.length) return { error: errors.join('\n') };
+  // Dead Sea Scrolls: words the editors wholly reconstructed are not evidence; skip them unless asked
+  let reconSkipped = 0;
+  if (recon !== 'all' && ix.recon && ix.recon.size) {
+    const lim = recon === 'none' ? 1 : 2;
+    preds = preds.map(p => (t, toks) => { if (!p(t, toks)) return false; if ((ix.recon.get(t) || 0) >= lim) { reconSkipped++; return false; } return true; });
+  }
   const bookOk = new Uint8Array(ix.books.length);
   if (scope && scope.length) {
     const s = new Set(scope);
@@ -556,7 +620,7 @@ async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
   for (let t = 0; t < n && hits.length < maxHits; t++) {
     const vi = VI[t];
     if (!bookOk[verses[vi].b]) { t = verses[vi].e - 1; continue; }
-    if (!p0(t)) continue;
+    if (!p0(t, [])) continue;
     const toks = [t];
     if (terms.length === 1 || matchRest(ix, preds, terms, 1, t, vi, toks)) hits.push([vi, ...toks]);
   }
@@ -565,22 +629,33 @@ async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
   RESULTS[sid] = { ix, hits, terms, query, corpus };
   for (const k of Object.keys(RESULTS)) if (k !== sid && Object.keys(RESULTS).length > 6) delete RESULTS[k];
   const verseSet = new Set(hits.map(h => h[0]));
-  return { sid, total: hits.length, verses: verseSet.size, ms: Math.round(ms), capped: hits.length >= maxHits, stats: stats(ix, hits) };
+  return { sid, total: hits.length, verses: verseSet.size, ms: Math.round(ms), capped: hits.length >= maxHits, reconSkipped: terms.length === 1 ? reconSkipped : 0, reconMode: ix.recon && ix.recon.size ? recon : null, reconPartial: ix.recon && ix.recon.size ? hits.reduce((a, h) => a + (h.slice(1).some(t => ix.recon.get(t) === 1) ? 1 : 0), 0) : 0, lemmaMatches: R_LEMMA.splice(0), plan: terms.map(t => ({ gap: t.gap, conds: t.conds })), stats: stats(ix, hits) };
 }
 
 function matchRest(ix, preds, terms, i, prevTok, vi, toks) {
   if (i >= terms.length) return true;
-  const v = ix.verses[vi];
+  const V = ix.verses, v = V[ix.VI[prevTok]];
   const gap = terms[i].gap || { max: 1 };
-  let from, to;
+  let from, to, sameBook = false;
   const same = gap.same ? ix[gap.same] : null, sid = same ? same[prevTok] : 0;
   if (same && !sid) return false;
   if (same) { from = Math.max(0, prevTok - 80); to = Math.min(ix.n - 1, prevTok + 80); }
-  else if (gap.any) { from = v.s; to = v.e - 1; } else { from = prevTok + 1; to = Math.min(v.e - 1, prevTok + gap.max); }
+  else if (gap.any) { from = v.s; to = v.e - 1; }
+  else if (gap.near !== undefined || gap.verses !== undefined) {
+    const pv = ix.VI[prevTok];
+    if (V[pv].sc !== undefined) {
+      // scroll pseudo-verses: never cross from one manuscript into another
+      if (gap.near !== undefined) { from = Math.max(V[pv].s, prevTok - gap.near); to = Math.min(V[pv].e - 1, prevTok + gap.near); }
+      else { from = V[pv].s; to = V[pv].e - 1; }
+    } else if (gap.near !== undefined) { from = Math.max(0, prevTok - gap.near); to = Math.min(ix.n - 1, prevTok + gap.near); sameBook = true; }
+    else { from = V[Math.max(0, pv - gap.verses)].s; to = V[Math.min(V.length - 1, pv + gap.verses)].e - 1; sameBook = true; }
+  } else { from = prevTok + 1; to = Math.min(v.e - 1, prevTok + gap.max); }
+  const book = V[ix.VI[prevTok]].b;
   for (let t = from; t <= to; t++) {
     if (toks.includes(t)) continue;
     if (same && same[t] !== sid) continue;
-    if (preds[i](t)) { toks.push(t); if (matchRest(ix, preds, terms, i + 1, t, vi, toks)) return true; toks.pop(); }
+    if (sameBook && V[ix.VI[t]].b !== book) continue;
+    if (preds[i](t, toks)) { toks.push(t); if (matchRest(ix, preds, terms, i + 1, t, vi, toks)) return true; toks.pop(); }
   }
   return false;
 }
@@ -723,13 +798,14 @@ function page(sid, { from = 0, count = 100, sort = 'canon', ctx = 8 }) {
     hits = R.sorted;
   }
   const rows = hits.slice(from, from + count).map(h => {
-    const v = ix.verses[h[0]];
-    const toks = [];
-    for (let t = v.s; t < v.e; t++) toks.push(t);
     const kw = h.slice(1);
     const a = Math.min(...kw), b = Math.max(...kw);
+    // a hit can span verses (~~N, &N): show every verse it touches
+    const v = ix.verses[Math.min(h[0], ix.VI[a])], v2 = ix.verses[Math.max(h[0], ix.VI[b])];
+    const toks = [];
+    for (let t = v.s; t < v2.e; t++) toks.push(t);
     const words = toks.map(t => tokInfo(ix, t));
-    return { b: ix.books[v.b], k: v.k, sc: v.sc, words, kw: kw.map(t => t - v.s), first: a - v.s, last: b - v.s };
+    return { b: ix.books[v.b], k: v.k, k2: v2 !== v ? v2.k : undefined, sc: v.sc, words, kw: kw.map(t => t - v.s), first: a - v.s, last: b - v.s };
   });
   return { rows, total: hits.length };
 }
