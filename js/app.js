@@ -1065,13 +1065,15 @@ function renderWelcome() {
     ['tg', 'מימרא', 'Memra in the Targumim'],
     ['dss', 'אלוהים', 'Plene spelling in the scrolls'],
   ];
-  $('#welcome').innerHTML = `<h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
+  $('#welcome').innerHTML = `<div class="tour-cta"><button class="primary" id="wTour">▶ Take the guided tour</button><a class="btnlink" href="guide.html">Read the step-by-step guide</a>${localStorage.getItem('mikra.toured') ? '' : '<span class="muted">New here? The tour takes about 3 minutes and uses live examples.</span>'}</div>
+    <h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
     <p>Search the Masoretic text by form, lemma, root and full grammatical parsing, then compare each verse across the Targum, Septuagint, Peshitta, Vulgate, the Samaritan Pentateuch and the Dead Sea Scrolls. Everything runs in your browser: once a text is loaded, searches take milliseconds.</p>
     <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code>${esc(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
     <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word.</p>`;
 }
 
 /* ---------------- wiring ---------------- */
+document.addEventListener('click', e => { if (e.target.id === 'wTour' && window.Tour) Tour.start(); });
 function switchCorpus() {
   ST.corpus = $('#corpus').value;
   slots = slots.map(s => ({ ...s, f: s.f.word ? { word: s.f.word } : {} }));
@@ -1094,6 +1096,8 @@ async function boot() {
   $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
   renderReader(true);
   if (ST.q) runSearch();
+  const tq = new URLSearchParams(location.search).get('tour');
+  if (tq !== null && window.Tour) setTimeout(() => Tour.start(tq || undefined), 400);
   // warm up Hebrew engine in the background after first paint
   setTimeout(() => rpc('warm', { corpus: 'heb' }).catch(() => {}), 1500);
 }
@@ -1156,7 +1160,26 @@ document.addEventListener('keydown', e => {
   else if (k === '?') openHelp();
   else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) { ST.rtab = { w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]; writeHash(); renderReader(true); }
 });
-window.addEventListener('hashchange', () => {});
+// a link to another #q=…/#r=… on this page (e.g. from the guide, or Back/Forward) re-reads the state
+window.addEventListener('hashchange', () => {
+  const q0 = ST.q, c0 = ST.corpus, s0 = ST.scope;
+  ST.lemma = null; ST.rtab = 'parallel';
+  readHash();
+  $('#corpus').value = ST.corpus; $('#q').value = ST.q; $('#scope').value = ST.scope;
+  if (ST.corpus !== c0) switchCorpus();
+  $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
+  renderReader(true);
+  if (ST.q && (ST.q !== q0 || ST.corpus !== c0 || ST.scope !== s0)) runSearch();
+});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+window.Mikra = {
+  runSearch: (c, q, o) => runSearch(c, q, o || {}),
+  gotoRef: (b, c, v) => gotoRef(b, c, v, { keepTab: true }),
+  openLemma: (c, k) => openLemma(c, k),
+  setReaderTab: t => { ST.rtab = t; writeHash(); renderReader(true); },
+  setResultsTab: t => { ST.tab = t; renderResults(); },
+  openBuilder: on => { const b = $('#builder'); b.hidden = !on; if (on) renderBuilder(); },
+};
 boot().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<div class="err">Failed to start: ${esc(err.message)}</div>`); });
 })();
