@@ -55,6 +55,7 @@ async function buildIndex(cid, progress) {
   let F = new Int32Array(cap), PF = new Int32Array(cap), LM = new Int32Array(cap), MO = new Int32Array(cap), VI = new Int32Array(cap);
   const verses = []; // {b: bookIdx, k, s: start, e: end}
   const alt = new Map(); // token -> {f, pf, l, m} (qere)
+  const recon = new Set(); // DSS: tokens wholly reconstructed by the editors
   const disp = []; // display text per token (strings)
   forms.id(''); pforms.id(''); lemmas.id(''); morphs.id('');
   const bookTokens = new Int32Array(books.length);
@@ -71,8 +72,13 @@ async function buildIndex(cid, progress) {
         // DSS: [[scroll, text], ...] -> one pseudo-verse per scroll
         for (const [sc, txt] of val) {
           const s2 = n;
+          let inBr = false;
           for (const t of Txt.tokenize(txt)) {
             if (n >= cap) { cap *= 2; F = growI32(F, cap); PF = growI32(PF, cap); LM = growI32(LM, cap); MO = growI32(MO, cap); VI = growI32(VI, cap); }
+            // a word is "reconstructed" when none of its letters survive outside [ ]
+            let pres = false;
+            for (const ch of t) { if (ch === '[') inBr = true; else if (ch === ']') inBr = false; else if (!inBr && /[\u05D0-\u05EA]/.test(ch)) pres = true; }
+            if (!pres) recon.add(n);
             F[n] = forms.id(norm(t)); PF[n] = 0; LM[n] = 0; MO[n] = 0; disp.push(t); VI[n] = verses.length; n++;
           }
           verses.push({ b: bi, k, s: s2, e: n, sc });
@@ -112,7 +118,7 @@ async function buildIndex(cid, progress) {
   for (let i = 0; i < n; i++) formFreq[F[i]]++;
   const idx = {
     cid, man, script, norm, books, n, F, PF, LM, MO, VI, verses, alt, disp, forms: forms.list, pforms: pforms.list,
-    lemmas: lemmas.list, morphs: morphs.list, lemFreq, formFreq, bookTokens,
+    lemmas: lemmas.list, morphs: morphs.list, lemFreq, formFreq, bookTokens, recon,
     verseByKey: null,
   };
   // verse lookup by "Book c:v"
@@ -291,6 +297,12 @@ function compileCond(ix, c, errors) {
     void res;
     return { col: 'F', mask };
   }
+  // agreement with an earlier word of the query: lemma:=1, root:=2 (same lemma/root as word 1/2)
+  if ((key === 'lemma' || key === 'root') && c.vals.length === 1 && /^=\d+$/.test(c.vals[0])) {
+    if (!isHeb && !isLxx) { errors.push(`"${key}:=" only works for the Hebrew and Greek tagged texts.`); return null; }
+    if (key === 'root' && !isHeb) { errors.push('"root:=" is only available for the Hebrew Bible.'); return null; }
+    return { agree: key, ref: +c.vals[0].slice(1) - 1 };
+  }
   if (isHeb) return compileHeb(ix, c, errors);
   if (isLxx) return compileLxx(ix, c, errors);
   errors.push(`"${key}:" only works for the Hebrew and Greek tagged texts; ${ix.man.name} supports plain word search.`);
@@ -459,33 +471,47 @@ function compileLxx(ix, c, errors) {
   return { col: 'MO', mask };
 }
 
-function compileTerm(ix, term, errors) {
-  const cs = term.conds.map(c => ({ c, m: compileCond(ix, c, errors) })).filter(x => x.m);
+function compileTerm(ix, term, errors, termNo = 0) {
+  const all = term.conds.map(c => ({ c, m: compileCond(ix, c, errors) })).filter(x => x.m);
+  const agrees = all.filter(x => x.m.agree);
+  for (const a of agrees) if (a.m.ref < 0 || a.m.ref >= termNo) errors.push(termNo ? `"${a.c.key}:=${a.m.ref + 1}" in word ${termNo + 1} must point to an earlier word (1–${termNo}).` : `"${a.c.key}:=${a.m.ref + 1}" compares with an earlier word, so it can't be in the first word. Example: [form:infinitive-absolute] ~2 [pos:verb lemma:=1]`);
+  const rootOf = li => { const L = HEBLEX && HEBLEX.lemmas[ix.lemmas[li]]; return L && L[5] ? L[5] : null; };
+  const agreeOk = (t, toks) => agrees.every(({ c, m }) => {
+    const u = toks[m.ref]; if (u === undefined) return false;
+    const same = m.agree === 'lemma' ? (ix.LM[t] !== 0 && ix.LM[t] === ix.LM[u]) : (rootOf(ix.LM[t]) !== null && rootOf(ix.LM[t]) === rootOf(ix.LM[u]));
+    return same !== c.neg;
+  });
+  const cs = all.filter(x => !x.m.agree);
   const cols = cs.map(x => ix[x.m.col]);
   const masks = cs.map(x => x.m.mask);
   const negs = cs.map(x => x.c.neg);
   const colNames = cs.map(x => x.m.col);
   const alt = ix.alt;
   const k = cs.length;
-  return function (t) {
+  return function (t, toks) {
     for (let j = 0; j < k; j++) {
       let ok = masks[j][cols[j][t]] === 1;
       if (!ok && alt.size) { const a = alt.get(t); if (a) ok = masks[j][a[{ F: 'f', PF: 'pf', LM: 'l', MO: 'm' }[colNames[j]]]] === 1; }
       if (ok === negs[j]) return false;
     }
-    return true;
+    return !agrees.length || agreeOk(t, toks || []);
   };
 }
 
 /* ---------- search ---------- */
-async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
+async function search(reqId, { corpus, query, scope, recon = false, maxHits = 200000 }) {
   const ix = await getIndex(corpus, reqId);
   const t0 = performance.now();
   const terms = tokenizeQuery(query.trim());
   if (!terms.length) return { error: 'Empty query' };
   const errors = [];
-  const preds = terms.map(t => compileTerm(ix, t, errors));
+  let preds = terms.map((t, i) => compileTerm(ix, t, errors, i));
   if (errors.length) return { error: errors.join('\n') };
+  // Dead Sea Scrolls: words the editors wholly reconstructed are not evidence; skip them unless asked
+  let reconSkipped = 0;
+  if (!recon && ix.recon && ix.recon.size) {
+    preds = preds.map(p => (t, toks) => { if (!p(t, toks)) return false; if (ix.recon.has(t)) { reconSkipped++; return false; } return true; });
+  }
   const bookOk = new Uint8Array(ix.books.length);
   if (scope && scope.length) {
     const s = new Set(scope);
@@ -497,7 +523,7 @@ async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
   for (let t = 0; t < n && hits.length < maxHits; t++) {
     const vi = VI[t];
     if (!bookOk[verses[vi].b]) { t = verses[vi].e - 1; continue; }
-    if (!p0(t)) continue;
+    if (!p0(t, [])) continue;
     const toks = [t];
     if (terms.length === 1 || matchRest(ix, preds, terms, 1, t, vi, toks)) hits.push([vi, ...toks]);
   }
@@ -506,7 +532,7 @@ async function search(reqId, { corpus, query, scope, maxHits = 200000 }) {
   RESULTS[sid] = { ix, hits, terms, query, corpus };
   for (const k of Object.keys(RESULTS)) if (k !== sid && Object.keys(RESULTS).length > 6) delete RESULTS[k];
   const verseSet = new Set(hits.map(h => h[0]));
-  return { sid, total: hits.length, verses: verseSet.size, ms: Math.round(ms), capped: hits.length >= maxHits, stats: stats(ix, hits) };
+  return { sid, total: hits.length, verses: verseSet.size, ms: Math.round(ms), capped: hits.length >= maxHits, reconSkipped: terms.length === 1 ? reconSkipped : 0, plan: terms.map(t => ({ gap: t.gap, conds: t.conds })), stats: stats(ix, hits) };
 }
 
 function matchRest(ix, preds, terms, i, prevTok, vi, toks) {
@@ -517,7 +543,7 @@ function matchRest(ix, preds, terms, i, prevTok, vi, toks) {
   if (gap.any) { from = v.s; to = v.e - 1; } else { from = prevTok + 1; to = Math.min(v.e - 1, prevTok + gap.max); }
   for (let t = from; t <= to; t++) {
     if (toks.includes(t)) continue;
-    if (preds[i](t)) { toks.push(t); if (matchRest(ix, preds, terms, i + 1, t, vi, toks)) return true; toks.pop(); }
+    if (preds[i](t, toks)) { toks.push(t); if (matchRest(ix, preds, terms, i + 1, t, vi, toks)) return true; toks.pop(); }
   }
   return false;
 }
