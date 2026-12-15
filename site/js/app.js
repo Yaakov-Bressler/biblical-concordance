@@ -118,7 +118,7 @@ function hebSurface(t) {
   if (!S.vowels) s = Txt.stripHebAll(s);
   return s;
 }
-function tl(text, script) { return Txt.translit(text, script, S.tstyle === 'simple'); }
+function tl(text, script, morph) { return Txt.translit(text, script, S.tstyle === 'simple', morph); }
 /** Hebrew OSHB word [text, lemma, morph, extra] -> html */
 function hebWordHTML(w, cls = '', ctx = {}) {
   const i = regWord({ kind: 'heb', w, ctx });
@@ -129,9 +129,9 @@ function hebWordHTML(w, cls = '', ctx = {}) {
   if (S.interlinear) {
     const lk = lemKey(w[1]);
     const g = HEBLEX && HEBLEX.lemmas[lk] ? (HEBLEX.lemmas[lk][3] || HEBLEX.lemmas[lk][6].split(/[;,|]/)[0]) : '';
-    return `<span class="il"><span class="w ${cls}" data-i="${i}">${inner}</span>${S.translit !== 'off' ? `<span class="g">${esc(tl(w[0], 'hebrew'))}</span>` : ''}<span class="g">${esc(g)}</span>${S.showParse ? `<span class="p">${esc(w[2])}</span>` : ''}</span>`;
+    return `<span class="il"><span class="w ${cls}" data-i="${i}">${inner}</span>${S.translit !== 'off' ? `<span class="g">${esc(tl(w[0], 'hebrew', w[2]))}</span>` : ''}<span class="g">${esc(g)}</span>${S.showParse ? `<span class="p">${esc(w[2])}</span>` : ''}</span>`;
   }
-  if (S.translit === 'only') return `<span class="w ${cls}" data-i="${i}" style="font-family:var(--ui);direction:ltr">${esc(tl(w[0], 'hebrew'))}</span>`;
+  if (S.translit === 'only') return `<span class="w ${cls}" data-i="${i}" style="font-family:var(--ui);direction:ltr">${esc(tl(w[0], 'hebrew', w[2]))}</span>`;
   return `<span class="w ${cls}" data-i="${i}">${inner}</span>`;
 }
 function grkWordHTML(w, cls = '') {
@@ -167,7 +167,7 @@ function plainHTML(text, cid, hlIdx) {
 }
 function verseHTML(cid, val, hl) {
   if (val == null) return '';
-  if (cid === 'heb') return joinHeb(val, hl) + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'hebrew')).join(' ').replace(/־ /g, '-'))}</span>` : '');
+  if (cid === 'heb') return joinHeb(val, hl) + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'hebrew', w[2])).join(' ').replace(/־ /g, '-'))}</span>` : '');
   if (cid === 'lxx') return val.map((w, i) => grkWordHTML(w, hl && hl.has(i) ? 'hl' : '')).join(' ') + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'greek')).join(' '))}</span>` : '');
   if (cid === 'dss') return val.map(([sc, t]) => `<div><b class="muted">${esc(sc)}</b> ${plainHTML(t, 'dss')}</div>`).join('');
   return plainHTML(val, cid, hl);
@@ -187,7 +187,7 @@ async function showDetails(o, pin) {
     const pref = parts.slice(0, -1).map(p => ({ b: 'בְּ', c: 'וְ', d: 'הַ', i: 'הֲ', k: 'כְּ', l: 'לְ', m: 'מִן', s: 'שֶׁ' }[p] || p)).join(' + ');
     const q = w[3] && w[3].q;
     details.innerHTML = `<span class="d-word">${esc(hebSurface(w[0]))}</span>
-      <span class="d-x">${esc(tl(w[0], 'hebrew'))}</span>
+      <span class="d-x">${esc(tl(w[0], 'hebrew', w[2]))}</span>
       <span class="d-parse">${esc(Morph.describeHeb(w[2]))}</span>
       ${L ? `<span>Lemma: <a data-lemma="heb:${lk}"><span class="d-word" style="font-size:1.2em">${esc(L[0])}</span></a> <span class="d-x">${esc(L[1])}</span> “${esc(L[3] || L[6].split(' | ')[0].slice(0, 80))}” <span class="muted">H${esc(lk)} · ${L[7]}×</span></span>` : ''}
       ${R ? `<span>Root: <a data-root="${esc(R[0])}"><span class="d-word" style="font-size:1.2em">${esc(R[0])}</span></a></span>` : ''}
