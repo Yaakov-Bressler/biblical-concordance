@@ -1,0 +1,1045 @@
+/* Mikra Concordance: page logic. */
+'use strict';
+(() => {
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const DATA = 'data/';
+
+/* ---------------- settings ---------------- */
+const DEFAULTS = {
+  translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
+  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true,
+};
+const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
+const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
+function applySettings() {
+  document.documentElement.dataset.theme = S.theme;
+  document.documentElement.style.setProperty('--hfs', S.hfs);
+}
+applySettings();
+
+/* ---------------- worker RPC ---------------- */
+const worker = new Worker('js/engine.js');
+let rpcId = 0;
+const pending = new Map();
+worker.onmessage = e => {
+  const m = e.data, p = pending.get(m.id);
+  if (!p) return;
+  if (m.progress !== undefined) { p.onProgress && p.onProgress(m.progress, m.corpus); return; }
+  pending.delete(m.id);
+  m.error ? p.reject(new Error(m.error)) : p.resolve(m.result);
+};
+function rpc(type, args, onProgress) {
+  return new Promise((resolve, reject) => { const id = ++rpcId; pending.set(id, { resolve, reject, onProgress }); worker.postMessage({ id, type, args }); });
+}
+
+/* ---------------- data ---------------- */
+let CORPORA = [], CMAP = {}, STRUCT = {};
+const cache = new Map();
+function getJSON(p) {
+  if (!cache.has(p)) cache.set(p, fetch(DATA + p).then(r => { if (!r.ok) throw new Error(p + ': ' + r.status); return r.json(); }));
+  return cache.get(p);
+}
+/** Load the book of `cid` that corresponds to MT book `mt` (or the corpus' own id) */
+function bookIdFor(cid, mt) {
+  const c = CMAP[cid]; if (!c) return null;
+  const b = c.books.find(x => x.id === mt) || c.books.find(x => x.mt === mt);
+  return b ? b.id : null;
+}
+function loadBook(cid, mt) {
+  const id = bookIdFor(cid, mt);
+  return id ? getJSON(`${cid}/${id}.json`).catch(() => null) : Promise.resolve(null);
+}
+let HEBLEX = null, LXXLEM = null;
+const hebLex = () => HEBLEX ? Promise.resolve(HEBLEX) : getJSON('lex/heb.json').then(d => (HEBLEX = d));
+const lxxLem = () => LXXLEM ? Promise.resolve(LXXLEM) : getJSON('lxx/lemmas.json').then(d => (LXXLEM = d));
+const lemKey = l => { if (!l) return ''; const x = l.split('/').pop().replace(/[ +]/g, ''); return /^\d+[a-z]?$/.test(x) ? x : ''; };
+
+const SCRIPT_CLASS = c => {
+  const m = CMAP[c] || {};
+  if (m.script === 'hebrew') return c === 'tg' || c === 'tgpj' ? 'tg' : 'he';
+  if (m.script === 'greek') return 'gr';
+  if (m.script === 'syriac') return 'sy';
+  return m.lang === 'la' ? 'la' : 'en';
+};
+const SEARCHABLE = ['heb', 'lxx', 'mam', 'tg', 'tgpj', 'syr', 'vul', 'sp', 'dss', 'jps', 'web', 'dra', 'tgen', 'tgpjen'];
+
+/* ---------------- references ---------------- */
+const ALIAS = {};
+function buildAliases() {
+  const add = (a, id) => { ALIAS[a.toLowerCase().replace(/[\s.]/g, '')] = id; };
+  for (const c of CORPORA) for (const b of c.books) { add(b.id, b.mt || b.id); if (b.name) add(b.name, b.mt || b.id); if (b.he) add(b.he, b.id); }
+  const extra = { gn: 'Gen', ge: 'Gen', ex: 'Exod', exo: 'Exod', lv: 'Lev', le: 'Lev', nu: 'Num', nm: 'Num', dt: 'Deut', de: 'Deut', jos: 'Josh', jdg: 'Judg', jg: 'Judg', ru: 'Ruth', rt: 'Ruth', '1sa': '1Sam', '2sa': '2Sam', '1s': '1Sam', '2s': '2Sam', '1ki': '1Kgs', '2ki': '2Kgs', '1k': '1Kgs', '2k': '2Kgs', '1kings': '1Kgs', '2kings': '2Kgs', '1ch': '1Chr', '2ch': '2Chr', ezr: 'Ezra', ne: 'Neh', est: 'Esth', es: 'Esth', jb: 'Job', psa: 'Ps', psalm: 'Ps', pss: 'Ps', pr: 'Prov', pro: 'Prov', ec: 'Eccl', ecc: 'Eccl', qoh: 'Eccl', qohelet: 'Eccl', so: 'Song', sos: 'Song', cant: 'Song', canticles: 'Song', songofsolomon: 'Song', is: 'Isa', jr: 'Jer', je: 'Jer', la: 'Lam', eze: 'Ezek', ezk: 'Ezek', dn: 'Dan', da: 'Dan', ho: 'Hos', jl: 'Joel', am: 'Amos', ob: 'Obad', jon: 'Jonah', mi: 'Mic', na: 'Nah', hb: 'Hab', zep: 'Zeph', hg: 'Hag', zec: 'Zech', ml: 'Mal' };
+  for (const k in extra) add(k, extra[k]);
+}
+function parseRef(s) {
+  s = s.trim();
+  const m = /^(.+?)\s*(\d+)?(?:[:.,\s]\s*(\d+))?$/.exec(s);
+  if (!m) return null;
+  let name = m[1].toLowerCase().replace(/[\s.]/g, '');
+  let b = ALIAS[name];
+  if (!b) { const k = Object.keys(ALIAS).find(a => a.startsWith(name) && name.length >= 2); if (k) b = ALIAS[k]; }
+  if (!b || !STRUCT[b]) return null;
+  return { b, c: Math.min(+(m[2] || 1), STRUCT[b].length), v: +(m[3] || 1) };
+}
+const bookName = (b, cid = 'heb') => { const c = CMAP[cid] || CMAP.heb; const x = c.books.find(y => y.id === b) || CMAP.heb.books.find(y => y.id === b); return x ? x.name : b; };
+const refStr = (b, k) => `${bookName(b)} ${k}`;
+const shortRef = (b, k) => `${b} ${k}`;
+
+/* ---------------- state + URL ---------------- */
+const ST = { corpus: 'heb', q: '', scope: '', ref: { b: 'Gen', c: 1, v: 1 }, tab: 'kwic', rtab: 'parallel', sid: null, sort: 'canon', res: null, lemma: null };
+function writeHash() {
+  const p = new URLSearchParams();
+  if (ST.q) { p.set('q', ST.q); p.set('c', ST.corpus); if (ST.scope) p.set('s', ST.scope); }
+  p.set('r', `${ST.ref.b}.${ST.ref.c}.${ST.ref.v}`);
+  if (ST.rtab !== 'parallel') p.set('t', ST.rtab);
+  if (ST.lemma) p.set('l', ST.lemma.corpus + ':' + ST.lemma.key);
+  history.replaceState(null, '', '#' + p.toString());
+}
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('c') && SEARCHABLE.includes(p.get('c'))) ST.corpus = p.get('c');
+  ST.q = p.get('q') || '';
+  ST.scope = p.get('s') || '';
+  const r = (p.get('r') || '').split('.');
+  if (r.length === 3 && STRUCT[r[0]]) ST.ref = { b: r[0], c: +r[1], v: +r[2] };
+  if (p.get('t')) ST.rtab = p.get('t');
+  if (p.get('l')) { const [c, k] = p.get('l').split(':'); ST.lemma = { corpus: c, key: k }; }
+}
+
+/* ---------------- word rendering ---------------- */
+let REG = [];  // registry of rendered words for instant details
+function regWord(o) { REG.push(o); return REG.length - 1; }
+function hebSurface(t) {
+  let s = t.replace(/\//g, '');
+  if (!S.accents) s = Txt.stripHebAccents(s);
+  if (!S.vowels) s = Txt.stripHebAll(s);
+  return s;
+}
+function tl(text, script) { return Txt.translit(text, script, S.tstyle === 'simple'); }
+/** Hebrew OSHB word [text, lemma, morph, extra] -> html */
+function hebWordHTML(w, cls = '', ctx = {}) {
+  const i = regWord({ kind: 'heb', w, ctx });
+  const surf = hebSurface(w[0]);
+  const qere = w[3] && w[3].q ? w[3].q : (typeof w[3] === 'string' ? [w[3]] : null);
+  let inner = esc(surf);
+  if (qere) inner = `<span class="ketiv" title="Ketiv">${esc(Txt.stripHebAll(surf))}</span> <span class="kq" title="Qere">[${esc(hebSurface(qere[0]))}]</span>`;
+  if (S.interlinear) {
+    const lk = lemKey(w[1]);
+    const g = HEBLEX && HEBLEX.lemmas[lk] ? (HEBLEX.lemmas[lk][3] || HEBLEX.lemmas[lk][6].split(/[;,|]/)[0]) : '';
+    return `<span class="il"><span class="w ${cls}" data-i="${i}">${inner}</span>${S.translit !== 'off' ? `<span class="g">${esc(tl(w[0], 'hebrew'))}</span>` : ''}<span class="g">${esc(g)}</span>${S.showParse ? `<span class="p">${esc(w[2])}</span>` : ''}</span>`;
+  }
+  if (S.translit === 'only') return `<span class="w ${cls}" data-i="${i}" style="font-family:var(--ui);direction:ltr">${esc(tl(w[0], 'hebrew'))}</span>`;
+  return `<span class="w ${cls}" data-i="${i}">${inner}</span>`;
+}
+function grkWordHTML(w, cls = '') {
+  const i = regWord({ kind: 'lxx', w });
+  if (S.interlinear) {
+    const g = LXXLEM && LXXLEM[w[1]] ? LXXLEM[w[1]][1] : '';
+    return `<span class="il"><span class="w ${cls}" data-i="${i}">${esc(w[0])}</span>${S.translit !== 'off' ? `<span class="g">${esc(tl(w[0], 'greek'))}</span>` : ''}<span class="g">${esc((g || '').split(/[;,]/)[0])}</span>${S.showParse ? `<span class="p">${esc(w[2])}</span>` : ''}</span>`;
+  }
+  if (S.translit === 'only') return `<span class="w ${cls}" data-i="${i}">${esc(tl(w[0], 'greek'))}</span>`;
+  return `<span class="w ${cls}" data-i="${i}">${esc(w[0])}</span>`;
+}
+function joinHeb(words, hl = new Set(), ctx = {}) {
+  // words joined by space, except after maqqef
+  let out = '';
+  words.forEach((w, i) => {
+    out += hebWordHTML(w, hl && hl.has(i) ? "hl" : "", ctx);
+    if (!w[0].endsWith('־')) out += ' ';
+  });
+  return out;
+}
+function plainHTML(text, cid, hlIdx) {
+  const sc = CMAP[cid] ? CMAP[cid].script : 'latin';
+  if (typeof text !== 'string') return '';
+  let s = text;
+  if (sc === 'hebrew') { if (!S.accents) s = Txt.stripHebAccents(s); if (!S.vowels) s = Txt.stripHebAll(s); }
+  if (hlIdx && hlIdx.size) s = s.split(/\s+/).map((t, i) => hlIdx.has(i) ? `<span class="w hl">${esc(t)}</span>` : esc(t)).join(' ');
+  else s = esc(s);
+  if (S.translit !== 'off' && ['hebrew', 'greek', 'syriac'].includes(sc)) {
+    const x = esc(tl(text, sc));
+    return S.translit === 'only' ? `<span style="font-family:var(--ui);direction:ltr;display:block">${x}</span>` : s + `<span class="xl">${x}</span>`;
+  }
+  return s;
+}
+function verseHTML(cid, val, hl) {
+  if (val == null) return '';
+  if (cid === 'heb') return joinHeb(val, hl) + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'hebrew')).join(' ').replace(/־ /g, '-'))}</span>` : '');
+  if (cid === 'lxx') return val.map((w, i) => grkWordHTML(w, hl && hl.has(i) ? 'hl' : '')).join(' ') + (S.translit === 'under' && !S.interlinear ? `<span class="xl">${esc(val.map(w => tl(w[0], 'greek')).join(' '))}</span>` : '');
+  if (cid === 'dss') return val.map(([sc, t]) => `<div><b class="muted">${esc(sc)}</b> ${plainHTML(t, 'dss')}</div>`).join('');
+  return plainHTML(val, cid, hl);
+}
+
+/* ---------------- instant details ---------------- */
+const details = $('#details');
+async function showDetails(o, pin) {
+  if (!o) return;
+  if (o.kind === 'heb') {
+    await hebLex();
+    const w = o.w;
+    const parts = w[1].split('/');
+    const lk = lemKey(w[1]);
+    const L = HEBLEX.lemmas[lk];
+    const R = L && L[5] ? HEBLEX.roots[L[5]] : null;
+    const pref = parts.slice(0, -1).map(p => ({ b: 'בְּ', c: 'וְ', d: 'הַ', i: 'הֲ', k: 'כְּ', l: 'לְ', m: 'מִן', s: 'שֶׁ' }[p] || p)).join(' + ');
+    const q = w[3] && w[3].q;
+    details.innerHTML = `<span class="d-word">${esc(hebSurface(w[0]))}</span>
+      <span class="d-x">${esc(tl(w[0], 'hebrew'))}</span>
+      <span class="d-parse">${esc(Morph.describeHeb(w[2]))}</span>
+      ${L ? `<span>Lemma: <a data-lemma="heb:${lk}"><span class="d-word" style="font-size:1.2em">${esc(L[0])}</span></a> <span class="d-x">${esc(L[1])}</span> “${esc(L[3] || L[6].split(' | ')[0].slice(0, 80))}” <span class="muted">H${esc(lk)} · ${L[7]}×</span></span>` : ''}
+      ${R ? `<span>Root: <a data-root="${esc(R[0])}"><span class="d-word" style="font-size:1.2em">${esc(R[0])}</span></a></span>` : ''}
+      ${pref ? `<span class="muted">prefix: ${esc(pref)}</span>` : ''}
+      ${q ? `<span>Qere: <span class="d-word" style="font-size:1.2em">${esc(hebSurface(q[0]))}</span> <span class="muted">${esc(Morph.describeHeb(q[2].split(' ').pop()))}</span></span>` : ''}
+      ${w[3] && w[3].n ? `<span class="muted" title="${esc(w[3].n.join('\n'))}">note: ${esc(w[3].n[0].slice(0, 90))}</span>` : ''}
+      <span class="muted">${esc(w[2])}</span>`;
+    if (pin && lk) openLemma('heb', lk);
+  } else if (o.kind === 'lxx') {
+    await lxxLem();
+    const w = o.w, L = LXXLEM[w[1]] || [];
+    details.innerHTML = `<span class="d-grk">${esc(w[0])}</span> <span class="d-x">${esc(tl(w[0], 'greek'))}</span>
+      <span class="d-parse">${esc(Morph.describeGrk(w[2] || ''))}</span>
+      <span>Lemma: <a data-lemma="lxx:${w[1]}"><span class="d-grk">${esc(L[0] || '')}</span></a> “${esc(L[1] || '')}” <span class="muted">${esc(L[2] || '')}</span></span>
+      <span class="muted">${esc(w[2] || '')}</span>`;
+    if (pin) openLemma('lxx', String(w[1]));
+  }
+}
+document.addEventListener('mouseover', e => {
+  const el = e.target.closest('.w[data-i]');
+  if (el) showDetails(REG[+el.dataset.i]);
+});
+document.addEventListener('click', e => {
+  const w = e.target.closest('.w[data-i]');
+  if (w && !e.target.closest('.kwic')) { e.preventDefault(); $$('.w.sel').forEach(x => x.classList.remove('sel')); w.classList.add('sel'); showDetails(REG[+w.dataset.i], true); return; }
+  const a = e.target.closest('[data-lemma]');
+  if (a) { const [c, k] = a.dataset.lemma.split(':'); openLemma(c, k); return; }
+  const r = e.target.closest('[data-root]');
+  if (r) { runSearch('heb', 'root:' + r.dataset.root); return; }
+  const ref = e.target.closest('[data-ref]');
+  if (ref) { const x = parseOsis(ref.dataset.ref); if (x) gotoRef(x.b, x.c, x.v); return; }
+  const sq = e.target.closest('[data-search]');
+  if (sq) { runSearch(sq.dataset.corpus || ST.corpus, sq.dataset.search); return; }
+});
+function parseOsis(s) {
+  const m = /^(\w+)\.(\d+)(?:\.(\d+))?/.exec(s.split('-')[0]);
+  if (!m) return null;
+  return { b: m[1], c: +m[2], v: +(m[3] || 1) };
+}
+
+/* ---------------- search ---------------- */
+const statusEl = $('#status');
+function setStatus(html) { statusEl.innerHTML = html; }
+async function runSearch(corpus, q, opts = {}) {
+  if (corpus) ST.corpus = corpus;
+  if (q !== undefined) ST.q = q;
+  $('#corpus').value = ST.corpus; $('#q').value = ST.q;
+  if (opts.scope !== undefined) { ST.scope = opts.scope; $('#scope').value = ST.scope; }
+  if (!ST.q.trim()) return;
+  addHistory(ST.corpus, ST.q, ST.scope);
+  writeHash();
+  setStatus('<span class="spinner"></span> searching…');
+  $('#welcome') && ($('#welcome').hidden = true);
+  const t0 = performance.now();
+  try {
+    const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope) }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
+    if (res.error) { $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); return; }
+    ST.sid = res.sid; ST.res = res; ST.sort = 'canon'; $('#sortSel').value = 'canon';
+    const secs = ((performance.now() - t0) / 1000).toFixed(2);
+    setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s`);
+    renderResults();
+  } catch (err) {
+    $('#resultsBody').innerHTML = `<div class="err">${esc(err.message)}</div>`; setStatus('');
+  }
+}
+let kwicRows = [], kwicFrom = 0, curHit = -1;
+async function renderResults() {
+  $$('#results .pane-tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ST.tab));
+  const body = $('#resultsBody');
+  if (!ST.res) return;
+  if (ST.res.total === 0) { body.innerHTML = `<div class="empty">No results for <code>${esc(ST.q)}</code> in ${esc(CMAP[ST.corpus].name)}. Check the spelling or try fewer conditions. <a id="helpLink">Search syntax help</a></div>`; $('#helpLink').onclick = openHelp; return; }
+  if (ST.tab === 'analysis') return renderAnalysis();
+  kwicRows = []; kwicFrom = 0; curHit = -1;
+  body.innerHTML = '';
+  body.scrollTop = 0;
+  await moreRows();
+}
+async function moreRows() {
+  const body = $('#resultsBody');
+  const page = await rpc('page', { sid: ST.sid, from: kwicFrom, count: 150, sort: ST.sort });
+  if (page.error) return;
+  const startIdx = kwicRows.length;
+  kwicRows.push(...page.rows);
+  kwicFrom += page.rows.length;
+  const rtl = CMAP[ST.corpus].dir === 'rtl';
+  const cls = SCRIPT_CLASS(ST.corpus);
+  if (ST.tab === 'kwic') {
+    let tbl = $('table.kwic', body);
+    if (!tbl) { body.innerHTML = `<table class="kwic ${rtl ? 'rtl' : 'ltr'}"><colgroup><col class="c-ref"><col><col class="c-kw"><col></colgroup><tbody></tbody></table><div class="more"></div>`; tbl = $('table.kwic', body); }
+    tbl.style.direction = rtl ? 'rtl' : 'ltr';
+    const tb = $('tbody', tbl);
+    const html = page.rows.map((r, j) => {
+      const i = startIdx + j;
+      const kwset = new Set(r.kw);
+      const ctx = S.ctx;
+      const W = (a, b) => r.words.slice(Math.max(0, a), Math.max(0, b)).map((w, k) => wordForKwic(w, kwset.has(a + k) ? 'hl' : '', Math.max(0, a) + k, kwset)).join(' ');
+      const last = r.last - r.first <= 3 ? r.last : r.first;
+      const left = W(r.first - ctx, r.first), kw = r.words.slice(r.first, last + 1).map((w, k) => wordForKwic(w, kwset.has(r.first + k) ? 'hl' : '', r.first + k, kwset, true)).join(' '), right = W(last + 1, Math.max(last + 1 + ctx, r.last + 2));
+      return `<tr data-h="${i}"><td class="ref">${esc(shortRef(r.b, r.k))}${r.sc ? `<br><span class="muted">${esc(r.sc)}</span>` : ''}</td><td class="lc ${cls}"><div class="clip" style="display:flex;justify-content:flex-end;overflow:hidden"><span style="white-space:nowrap">${left}</span></div></td><td class="kw ${cls}">${kw}</td><td class="rc ${cls}"><div class="clip" style="display:flex;justify-content:flex-start;overflow:hidden"><span style="white-space:nowrap">${right}</span></div></td></tr>`;
+    }).join('');
+    tb.insertAdjacentHTML('beforeend', html);
+  } else {
+    let list = $('.vlist', body);
+    if (!list) { body.innerHTML = '<div class="vlist"></div><div class="more"></div>'; list = $('.vlist', body); }
+    const tr = transFor(ST.corpus);
+    const html = page.rows.map((r, j) => `<div class="v" data-h="${startIdx + j}"><span class="ref">${esc(refStr(r.b, r.k))}${r.sc ? ' · ' + esc(r.sc) : ''}</span><span class="${cls}">${verseHTML(ST.corpus, ST.corpus === 'heb' || ST.corpus === 'lxx' ? r.words.map(w => ST.corpus === 'heb' ? [w[0], w[1], w[2], w[3] ? { q: [w[3], '', ''] } : undefined].filter(x => x !== undefined) : w) : r.words.map(w => w[0]).join(' '), new Set(r.kw))}</span>${tr ? `<div class="tr" data-tr="${esc(r.b)}|${esc(r.k)}"></div>` : ''}</div>`).join('');
+    list.insertAdjacentHTML('beforeend', html);
+    if (tr) fillTranslations(list, tr);
+  }
+  const more = $('.more', body);
+  more.innerHTML = kwicFrom < page.total ? `<button id="moreBtn">Show more (${(page.total - kwicFrom).toLocaleString()} left)</button>` : `<span class="muted">${page.total.toLocaleString()} results</span>`;
+  const mb = $('#moreBtn'); if (mb) mb.onclick = moreRows;
+}
+function wordForKwic(w, cls, idx, kwset, inKw) {
+  if (ST.corpus === 'heb') {
+    const ww = [w[0], w[1], w[2]]; if (w[3]) ww.push({ q: [w[3], '', ''] });
+    let h = hebWordHTML(ww, cls);
+    if (inKw && cls && S.showParse) h += `<span class="parse">${esc(Morph.describeHeb(w[2]))}</span>`;
+    return h;
+  }
+  if (ST.corpus === 'lxx') {
+    let h = grkWordHTML(w, cls);
+    if (inKw && cls && S.showParse) h += `<span class="parse">${esc(Morph.describeGrk(w[2]))}</span>`;
+    return h;
+  }
+  const sc = CMAP[ST.corpus].script;
+  const t = S.translit === 'only' && ['hebrew', 'greek', 'syriac'].includes(sc) ? tl(w[0], sc) : w[0];
+  return `<span class="${cls ? 'w ' + cls : ''}">${esc(t)}</span>`;
+}
+function transFor(cid) {
+  if (S.trans === 'none') return null;
+  if (S.trans !== 'auto') return S.trans;
+  return { heb: 'jps', mam: 'jps', sp: 'jps', dss: 'jps', lxx: 'web', tg: 'tgen', tgpj: 'tgpjen', syr: 'web', vul: 'dra' }[cid] || null;
+}
+async function fillTranslations(root, tr) {
+  for (const el of $$('[data-tr]', root)) {
+    if (el.dataset.done) continue; el.dataset.done = 1;
+    const [b, k] = el.dataset.tr.split('|');
+    const mt = (CMAP[ST.corpus].books.find(x => x.id === b) || {}).mt || b;
+    loadBook(tr, mt).then(d => { el.textContent = d && d.v[k] ? d.v[k] : ''; });
+  }
+}
+$('#resultsBody').addEventListener('click', e => {
+  const tr = e.target.closest('[data-h]');
+  if (!tr) return;
+  selectHit(+tr.dataset.h);
+});
+function selectHit(i) {
+  const r = kwicRows[i]; if (!r) return;
+  curHit = i;
+  $$('#resultsBody .cur').forEach(x => x.classList.remove('cur'));
+  const el = $(`#resultsBody [data-h="${i}"]`); if (el) { el.classList.add('cur'); el.scrollIntoView({ block: 'nearest' }); }
+  const mt = (CMAP[ST.corpus].books.find(x => x.id === r.b) || {}).mt || r.b;
+  const [c, v] = r.k.split(':').map(Number);
+  if (STRUCT[mt]) gotoRef(mt, c, v, { hl: { corpus: ST.corpus, idx: new Set(r.kw) } });
+}
+
+/* ---------------- analysis ---------------- */
+async function renderAnalysis() {
+  const body = $('#resultsBody');
+  const st = ST.res.stats;
+  const rtl = CMAP[ST.corpus].dir === 'rtl';
+  const cls = SCRIPT_CLASS(ST.corpus);
+  const per = $('#perTok') && $('#perTok').checked;
+  const max = Math.max(...st.byBook.map(x => per ? x[1] / x[2] : x[1]));
+  const bars = st.byBook.map(([b, n, tok]) => { const val = per ? n / tok : n; return `<span class="bk" data-book="${esc(b)}">${esc(bookName(b, ST.corpus))}</span><div class="bar" style="width:${(100 * val / max).toFixed(1)}%"></div><span class="n">${per ? (val * 10000).toFixed(1) : n}</span>`; }).join('');
+  await (ST.corpus === 'heb' ? hebLex() : ST.corpus === 'lxx' ? lxxLem() : Promise.resolve());
+  const lemName = k => ST.corpus === 'heb' ? (HEBLEX.lemmas[k] ? `<span class="he" style="font-size:1.1em">${esc(HEBLEX.lemmas[k][0])}</span> <span class="muted">${esc(HEBLEX.lemmas[k][3] || '')}</span>` : esc(k)) : (LXXLEM && LXXLEM[k] ? `<span class="gr">${esc(LXXLEM[k][0])}</span> <span class="muted">${esc((LXXLEM[k][1] || '').slice(0, 30))}</span>` : esc(k));
+  const desc = m => ST.corpus === 'heb' ? Morph.describeHeb(m) : Morph.describeGrk(m);
+  let matrix = '';
+  if (st.verbMatrix && Object.keys(st.verbMatrix).length) {
+    const forms = ['perfect', 'weqatal', 'imperfect', 'wayyiqtol', 'cohortative', 'jussive', 'imperative', 'participle', 'passive participle', 'infinitive construct', 'infinitive absolute'];
+    const usedF = forms.filter(f => Object.values(st.verbMatrix).some(r => r[f]));
+    const mx = Math.max(...Object.values(st.verbMatrix).flatMap(r => Object.values(r)));
+    matrix = `<div class="card wide"><h3>Verb stems × forms</h3><div style="overflow:auto"><table class="t mat"><tr><th></th>${usedF.map(f => `<th>${esc(f.replace('infinitive', 'inf.').replace('participle', 'ptc.'))}</th>`).join('')}<th>total</th></tr>${Object.entries(st.verbMatrix).sort((a, b) => sum(b[1]) - sum(a[1])).map(([s, r]) => `<tr><th>${esc(s)}</th>${usedF.map(f => r[f] ? `<td class="heat click" data-search="${esc(refine(`stem:${s.replace(' ', '-')}+form:${f.replace(/ /g, '-')}`))}" style="background:rgba(138,75,22,${(0.1 + 0.6 * r[f] / mx).toFixed(2)});cursor:pointer">${r[f]}</td>` : '<td class="z">·</td>').join('')}<td class="n">${sum(r)}</td></tr>`).join('')}</table></div><div class="muted">Click a cell to narrow the search to that stem and form.</div></div>`;
+  }
+  body.innerHTML = `<div class="an">
+    <div class="card wide"><h3>Distribution by book <label class="muted" style="font-weight:400"><input type="checkbox" id="perTok" ${per ? 'checked' : ''}> per 10,000 words</label></h3><div class="bars">${bars}</div></div>
+    ${matrix}
+    <div class="card"><h3>Forms</h3><table class="t">${st.forms.map(([f, n]) => `<tr class="click" data-search="${esc(ST.corpus === 'heb' ? f.replace(/[֑-ֽ֯]/g, '') : f)}"><td class="${cls}" style="font-size:1em">${esc(f)}</td>${S.translit !== 'off' && CMAP[ST.corpus].script !== 'latin' ? `<td class="muted">${esc(tl(f, CMAP[ST.corpus].script))}</td>` : ''}<td class="n">${n}</td></tr>`).join('')}</table></div>
+    ${st.lemmas.length ? `<div class="card"><h3>Lemmas</h3><table class="t"><tr><th>lemma</th><th class="n">hits</th><th class="n">total</th></tr>${st.lemmas.map(([k, n, tot]) => `<tr class="click" data-lemma="${ST.corpus}:${esc(k)}"><td>${lemName(k)}</td><td class="n">${n}</td><td class="n">${tot}</td></tr>`).join('')}</table></div>` : ''}
+    ${st.morphs.length ? `<div class="card"><h3>Parsings</h3><table class="t">${st.morphs.map(([m, n]) => `<tr class="click" data-search="${esc(refine('morph:' + m))}"><td>${esc(desc(m))}</td><td class="muted">${esc(m)}</td><td class="n">${n}</td></tr>`).join('')}</table></div>` : ''}
+    <div class="card"><h3>Collocates <select id="colWin"><option value="1">±1</option><option value="3">±3</option><option value="5" selected>±5</option><option value="10">±10</option><option value="99">verse</option></select> <button id="colRun">Compute</button></h3><div id="colOut" class="muted">Words that occur near your hits more often than chance (log-likelihood).</div></div>
+    <div class="card"><h3>Translation equivalents <select id="eqT">${['heb', 'lxx', 'tg', 'syr', 'vul', 'tgpj', 'jps'].filter(c => c !== ST.corpus && CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name)}</option>`).join('')}</select> <button id="eqRun">Compute</button></h3><div id="eqOut" class="muted">Which words of another version appear in the same verses (Dice score). Shows how a word or construction is rendered.</div></div>
+  </div>`;
+  $('#perTok').onchange = renderAnalysis;
+  $$('.bars .bk', body).forEach(el => el.onclick = () => runSearch(ST.corpus, ST.q, { scope: el.dataset.book }));
+  $('#colRun').onclick = async () => {
+    $('#colOut').innerHTML = '<span class="spinner"></span>';
+    const r = await rpc('collocates', { sid: ST.sid, window: +$('#colWin').value });
+    $('#colOut').innerHTML = `<table class="t"><tr><th>${r.by}</th><th class="n">near</th><th class="n">total</th><th class="n">LL</th></tr>${r.rows.slice(0, 40).map(([k, n, f, ll]) => `<tr class="click" ${r.by === 'lemma' ? `data-search="${esc(refine('', '&', 'lemma:' + k))}"` : `data-search="${esc(ST.q + ' & ' + k)}"`}><td>${r.by === 'lemma' ? lemName(k) : `<span class="${cls}">${esc(k)}</span>`}</td><td class="n">${n}</td><td class="n">${f}</td><td class="n">${ll}</td></tr>`).join('')}</table>`;
+  };
+  $('#eqRun').onclick = async () => {
+    const tgt = $('#eqT').value;
+    $('#eqOut').innerHTML = '<span class="spinner"></span> loading ' + esc(CMAP[tgt].name) + '…';
+    const r = await rpc('equivalents', { sid: ST.sid, target: tgt }, p => { $('#eqOut').innerHTML = `<span class="spinner"></span> loading ${Math.round(p * 100)}%`; });
+    $('#eqOut').innerHTML = eqTable(r, tgt);
+  };
+}
+const sum = o => Object.values(o).reduce((a, b) => a + b, 0);
+function refine(cond, sep, extra) {
+  // add a condition to the first term of the current query
+  const q = ST.q.trim();
+  if (extra) return q + ' ' + (sep || '&') + ' ' + extra;
+  if (/^\[/.test(q)) return q.replace(/\]/, ' ' + cond + ']');
+  const first = q.split(/\s+/)[0];
+  return q.replace(first, first + '+' + cond);
+}
+function eqTable(r, tgt) {
+  if (!r.rows || !r.rows.length) return '<span class="muted">No aligned verses.</span>';
+  const name = k => {
+    if (r.by === 'lemma' && tgt === 'heb' && HEBLEX) return HEBLEX.lemmas[k] ? `<span class="he">${esc(HEBLEX.lemmas[k][0])}</span> <span class="muted">${esc(HEBLEX.lemmas[k][3])}</span>` : esc(k);
+    if (r.by === 'lemma' && tgt === 'lxx' && LXXLEM) return LXXLEM[k] ? `<span class="gr">${esc(LXXLEM[k][0])}</span> <span class="muted">${esc((LXXLEM[k][1] || '').slice(0, 30))}</span>` : esc(k);
+    return `<span class="${SCRIPT_CLASS(tgt)}">${esc(k)}</span>`;
+  };
+  if (tgt === 'heb') hebLex(); if (tgt === 'lxx') lxxLem();
+  return `<div class="muted">${r.verses} aligned verses in ${esc(CMAP[tgt].name)}</div><table class="t"><tr><th>${r.by}</th><th class="n">verses</th><th class="n">total</th><th class="n">Dice</th></tr>${r.rows.map(([k, n, f, d]) => `<tr class="click" data-corpus="${tgt}" data-search="${esc(r.by === 'lemma' ? 'lemma:' + (tgt === 'lxx' && LXXLEM && LXXLEM[k] ? LXXLEM[k][0] : k) : k)}"><td>${name(k)}</td><td class="n">${n}</td><td class="n">${f}</td><td class="n">${d}</td></tr>`).join('')}</table>`;
+}
+
+/* ---------------- reader ---------------- */
+let readerHL = null;
+async function gotoRef(b, c, v, opts = {}) {
+  ST.ref = { b, c, v: v || 1 };
+  readerHL = opts.hl || null;
+  writeHash();
+  $('#goto').value = `${bookName(b)} ${c}:${v || 1}`;
+  if (ST.rtab === 'lexicon' && !opts.keepTab) ST.rtab = 'parallel';
+  renderReader(true);
+}
+async function renderReader(scroll) {
+  $$('#reader .pane-tabs [data-rtab]').forEach(b => b.classList.toggle('on', b.dataset.rtab === ST.rtab));
+  const body = $('#readerBody');
+  REG = REG.length > 20000 ? [] : REG;
+  if (ST.rtab === 'parallel') return renderParallel(body, scroll);
+  if (ST.rtab === 'witness') return renderWitnesses(body);
+  if (ST.rtab === 'lexicon') return renderLexicon(body);
+  if (ST.rtab === 'xref') return renderXref(body);
+  if (ST.rtab === 'tools') return renderTools(body);
+}
+async function renderParallel(body, scroll) {
+  const { b, c, v } = ST.ref;
+  const cols = S.cols.filter(x => CMAP[x]);
+  if (cols.includes('heb') && (S.interlinear || true)) hebLex();
+  if (cols.includes('lxx')) lxxLem();
+  const books = await Promise.all(cols.map(cid => loadBook(cid, b)));
+  if (cols.includes('heb') && S.interlinear) await hebLex();
+  if (cols.includes('lxx') && S.interlinear) await lxxLem();
+  const nv = STRUCT[b][c - 1];
+  let rows = '';
+  const head = `<tr><th class="vn"></th>${cols.map((cid, i) => `<th>${esc(CMAP[cid].name)}${books[i] ? '' : ' <span class="muted">(n/a)</span>'}</th>`).join('')}</tr>`;
+  for (let vn = 1; vn <= nv; vn++) {
+    const k = `${c}:${vn}`;
+    rows += `<tr data-v="${vn}" class="${vn === v ? 'cur' : ''}"><td class="vn" data-goto="${vn}">${vn}</td>${cols.map((cid, i) => {
+      const d = books[i]; if (!d) return '<td></td>';
+      const val = d.v[k];
+      const hl = readerHL && readerHL.corpus === cid && vn === v ? readerHL.idx : null;
+      const orig = d.orig && d.orig[k] ? `<div class="orig">${esc(d.orig[k])}</div>` : '';
+      let extra = '';
+      if (cid === 'heb' && d.seg && d.seg[k]) extra = `<span class="seg" title="${d.seg[k] === 'p' ? 'petuchah' : 'setumah'}">${d.seg[k] === 'p' ? 'פ' : 'ס'}</span>`;
+      if (cid === 'mam' && d.notes && d.notes[k]) extra = ` <span class="kq" title="${esc(d.notes[k].map(n => n[1]).join('\n'))}">◦</span>`;
+      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}">${verseHTML(cid, val, hl)}${extra}${orig}</td>`;
+    }).join('')}</tr>`;
+  }
+  body.innerHTML = `<div class="chapter-head"><h2>${esc(bookName(b))} ${c}</h2><span class="muted he" style="font-size:1em">${esc((CMAP.heb.books.find(x => x.id === b) || {}).he || '')}</span><span class="spacer"></span>
+    <label class="muted"><input type="checkbox" id="ilin" ${S.interlinear ? 'checked' : ''}> interlinear</label></div>
+    <table class="ptable"><colgroup><col style="width:3.2em">${cols.map(() => '<col>').join('')}</colgroup>${head}${rows}</table>`;
+  $('#ilin').onchange = e => { S.interlinear = e.target.checked; saveS(); renderReader(); };
+  $$('td.vn', body).forEach(td => td.onclick = () => { ST.ref.v = +td.dataset.goto; readerHL = null; writeHash(); $$('tr.cur', body).forEach(x => x.classList.remove('cur')); td.parentElement.classList.add('cur'); $('#goto').value = `${bookName(b)} ${c}:${ST.ref.v}`; });
+  if (scroll) { const tr = $(`tr[data-v="${v}"]`, body); if (tr) tr.scrollIntoView({ block: 'center' }); }
+}
+
+/* ----- witnesses ----- */
+const consWords = s => (s || '').replace(/[\[\]]/g, '').split(/[\s־]+/).map(Txt.hebCons).filter(Boolean);
+const orthNorm = w => w.replace(/[וי]/g, '').replace(/א$/, 'ה');
+function lcs(a, b) {
+  const n = a.length, m = b.length, dp = Array.from({ length: n + 1 }, () => new Int16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const pairs = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (a[i] === b[j]) { pairs.push([i, j]); i++; j++; } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++; }
+  return pairs;
+}
+/** Compare witness text (display tokens) against base consonantal words; returns html with classes */
+function diffHTML(baseWords, witText, opts = {}) {
+  const disp = (witText || '').split(/\s+/).filter(Boolean);
+  // expand maqqef-joined tokens
+  const toks = [];
+  disp.forEach(t => t.split(/(?<=־)/).forEach(x => toks.push(x)));
+  const norm = toks.map(t => Txt.hebCons(t.replace(/[\[\]]/g, '')));
+  const recon = toks.map(t => /^\[[^\]]*\]$/.test(t) || (/^\[/.test(t) && !/\]/.test(t)));
+  const pairs = lcs(baseWords, norm);
+  const matchedW = new Set(pairs.map(p => p[1])), matchedB = new Set(pairs.map(p => p[0]));
+  // pair unmatched runs between anchors
+  const cls = new Array(toks.length).fill('');
+  const omitted = [];
+  const anchors = [[-1, -1], ...pairs, [baseWords.length, toks.length]];
+  for (let a = 0; a < anchors.length - 1; a++) {
+    const [b0, w0] = anchors[a], [b1, w1] = anchors[a + 1];
+    const bs = [], ws = [];
+    for (let i = b0 + 1; i < b1; i++) if (!matchedB.has(i)) bs.push(i);
+    for (let j = w0 + 1; j < w1; j++) if (!matchedW.has(j)) ws.push(j);
+    ws.forEach((j, k) => {
+      if (!norm[j]) return;
+      if (k < bs.length) cls[j] = opts.ortho && orthNorm(norm[j]) === orthNorm(baseWords[bs[k]]) ? 'd-orth' : 'd-chg';
+      else cls[j] = 'd-add';
+    });
+    bs.slice(ws.length).forEach(i => omitted.push(i));
+  }
+  const html = toks.map((t, j) => {
+    const c = recon[j] ? 'muted' : cls[j];
+    return c ? `<span class="${c}" ${cls[j] === 'd-chg' ? 'title="differs from MT"' : cls[j] === 'd-orth' ? 'title="spelling only (matres lectionis)"' : cls[j] === 'd-add' ? 'title="plus against MT"' : ''}>${esc(t)}</span>` : esc(t);
+  }).join(' ');
+  const counted = cls.filter((c, j) => c && !recon[j]);
+  return { html, omitted, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
+}
+async function renderWitnesses(body) {
+  const { b, c, v } = ST.ref;
+  const k = `${c}:${v}`;
+  body.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  const ids = ['heb', 'mam', 'sp', 'dss', 'lxx', 'tg', 'tgpj', 'syr', 'vul', 'jps'];
+  const D = {};
+  await Promise.all(ids.map(id => loadBook(id, b).then(d => { D[id] = d; })));
+  if (D.lxx) await lxxLem();
+  const heb = D.heb && D.heb.v[k];
+  if (!heb) { body.innerHTML = '<div class="empty">No verse.</div>'; return; }
+  const baseText = heb.map(w => w[0].replace(/\//g, '')).join(' ').replace(/־ /g, '־');
+  const base = consWords(heb.map(w => (w[3] && w[3].k ? w[0] : w[0])).join(' ').replace(/\//g, ''));
+  const qereText = heb.map(w => (w[3] && w[3].q ? w[3].q[0] : w[0]).replace(/\//g, '')).join(' ');
+  const row = (sig, sub, html, cls = 'he', dir = 'rtl') => `<div class="row"><div class="sig">${sig}${sub ? `<small>${sub}</small>` : ''}</div><div class="txt ${cls}" dir="${dir}">${html}</div></div>`;
+  let out = `<div class="wit"><div class="chapter-head" style="padding:0 0 8px"><h2>${esc(refStr(b, k))} · textual witnesses</h2><span class="spacer"></span><label class="muted"><input type="checkbox" id="orthChk" ${S.ortho ? 'checked' : ''}> mark spelling-only differences separately</label></div>
+  <div class="legend muted"><span class="d-chg">different word</span><span class="d-add">plus</span><span class="d-del">minus</span><span class="d-orth">spelling only</span><span class="muted">[ ] reconstructed</span></div>`;
+  out += row('MT (WLC)', 'Leningrad Codex', joinHeb(heb));
+  const kq = heb.filter(w => w[3] && w[3].q);
+  if (kq.length) out += row('Ketiv / Qere', '', kq.map(w => `<span class="ketiv">${esc(Txt.stripHebAll(w[0].replace(/\//g, '')))}</span> → <b>${esc(hebSurface(w[3].q[0]))}</b>`).join(' · '));
+  const notes = heb.flatMap(w => (w[3] && w[3].n) || []);
+  if (notes.length) out += row('WLC notes', 'L vs BHS', `<ul class="notes" dir="ltr" style="font-family:var(--ui);font-size:.8em">${[...new Set(notes)].map(n => `<li>${esc(n)}</li>`).join('')}</ul>`, '', 'ltr');
+  if (D.mam && D.mam.v[k]) {
+    const mamText = D.mam.v[k];
+    const split = t => t.replace(/\u05BE/g, '\u05BE ').split(/\s+/).filter(x => /[\u05D0-\u05EA]/.test(x));
+    const mw = split(mamText), ww = split(qereText);
+    const nrm = x => Txt.hebPointed(x).replace(/\u05BE/g, '');
+    let ndiff = 0;
+    const html = mw.map((w, i) => {
+      const disp = esc(S.accents ? w : Txt.stripHebAccents(w));
+      if (ww[i] !== undefined && nrm(ww[i]) !== nrm(w)) { ndiff++; return `<span class="d-orth" title="WLC: ${esc(Txt.stripHebAccents(ww[i]))}">${disp}</span>`; }
+      return disp;
+    }).join(' ').replace(/\u05BE /g, '\u05BE');
+    const mismatch = mw.length !== ww.length ? ' (word division differs)' : '';
+    out += row('MAM', 'Aleppo tradition', html + (ndiff || mismatch ? ` <span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em">${ndiff} word(s) pointed differently from WLC${mismatch}</span>` : '') + (D.mam.notes && D.mam.notes[k] ? `<ul class="notes">${D.mam.notes[k].map(n => `<li><span class="muted" dir="ltr">${esc(n[0].replace('x-', ''))}</span> ${esc(n[1])}</li>`).join('')}</ul>` : ''));
+  }
+  const wrow = (sig, sub, text) => {
+    const d = diffHTML(base, text, { ortho: S.ortho });
+    const om = d.omitted.length ? ` <span class="d-del" title="MT words absent here">−${esc(d.omitted.map(i => base[i]).join(' '))}</span>` : '';
+    const summary = (d.nChg || d.nAdd || d.omitted.length) ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${[d.nChg && d.nChg + ' diff', d.nAdd && d.nAdd + ' plus', d.omitted.length && d.omitted.length + ' minus', d.nOrth && d.nOrth + ' spelling'].filter(Boolean).join(', ')}</span>` : (d.nOrth ? `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em"> ${d.nOrth} spelling</span>` : '');
+    return row(sig, sub, d.html + om + summary);
+  };
+  if (D.sp && D.sp.v[k]) out += wrow('Samaritan Pent.', 'Tal & Florentin', D.sp.v[k]) + (D.sp.var && D.sp.var[k] ? row('', 'SP edition notes', `<ul class="notes">${D.sp.var[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : '');
+  if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t);
+  else if (CMAP.dss.books.some(x => x.id === b)) out += row('DSS', '', '<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.8em">not preserved in the scrolls</span>');
+  if (D.lxx && D.lxx.v[k]) out += row('LXX', 'Rahlfs', verseHTML('lxx', D.lxx.v[k]) + (D.lxx.orig && D.lxx.orig[k] ? ` <span class="orig muted">(LXX ${esc(D.lxx.orig[k])})</span>` : ''), 'gr', 'ltr');
+  if (D.tg && D.tg.v[k]) out += row('Targum', esc((CMAP.tg.books.find(x => x.id === b) || {}).source || '').replace(/^Sefaria: /, '').slice(0, 40), plainHTML(D.tg.v[k], 'tg'), 'tg');
+  if (D.tgpj && D.tgpj.v[k]) out += row('Ps.-Jonathan', '', plainHTML(D.tgpj.v[k], 'tgpj'), 'tg');
+  if (D.syr && D.syr.v[k]) out += row('Peshitta', 'Leiden (ETCBC)', plainHTML(D.syr.v[k], 'syr'), 'sy');
+  if (D.vul && D.vul.v[k]) out += row('Vulgate', 'Clementine', plainHTML(D.vul.v[k], 'vul'), 'la', 'ltr');
+  if (D.jps && D.jps.v[k]) out += row('JPS 1917', 'English', esc(D.jps.v[k]), 'en', 'ltr');
+  out += `<p class="muted" style="font-family:var(--ui)">Differences are computed word-by-word on consonants against the MT ketiv. Use <a data-rtab-go="tools">Passage tools → Variant finder</a> to list every verse in a chapter or book where a witness differs.</p></div>`;
+  body.innerHTML = out;
+  $('#orthChk').onchange = e => { S.ortho = e.target.checked; saveS(); renderWitnesses(body); };
+  const g = $('[data-rtab-go]', body); if (g) g.onclick = () => { ST.rtab = 'tools'; renderReader(); };
+}
+
+/* ----- lexicon ----- */
+async function openLemma(corpus, key) {
+  ST.lemma = { corpus, key: String(key) };
+  ST.rtab = 'lexicon';
+  writeHash();
+  renderReader();
+}
+async function renderLexicon(body) {
+  if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry.</div>'; return; }
+  const { corpus, key } = ST.lemma;
+  if (corpus === 'lxx') return renderLxxLemma(body, key);
+  await hebLex();
+  const L = HEBLEX.lemmas[key];
+  if (!L) { body.innerHTML = `<div class="empty">No lexicon entry for ${esc(key)}.</div>`; return; }
+  const [word, xlit, pos, gloss, bdbId, rootId, sdef, count] = L;
+  const root = rootId ? HEBLEX.roots[rootId] : null;
+  const family = rootId ? Object.entries(HEBLEX.lemmas).filter(([k, l]) => l[5] === rootId && k !== key).sort((a, b) => b[1][7] - a[1][7]) : [];
+  body.innerHTML = `<div class="lex">
+    <div class="lh"><h2>${esc(word)}</h2><span class="d-x" style="font-size:1.1em">${esc(xlit)}</span><span class="muted">${esc(pos)} · H${esc(key)} · ${count.toLocaleString()} occurrences</span></div>
+    <div style="font-size:1.1em;margin:4px 0"><b>${esc(gloss)}</b></div>
+    <div class="muted">${esc(sdef)}</div>
+    ${root ? `<div style="margin-top:6px">Root: <a data-root="${esc(root[0])}"><span class="he" style="font-size:1.2em">${esc(root[0])}</span></a> ${root[1] ? `<span class="muted">${esc(root[1])}</span>` : ''}</div>` : ''}
+    ${family.length ? `<div class="chips">${family.slice(0, 40).map(([k, l]) => `<span class="chip" data-lemma="heb:${esc(k)}"><span class="heb">${esc(l[0])}</span> ${esc(l[3] || '')} <span class="muted">${l[7]}</span></span>`).join('')}</div>` : ''}
+    <div class="actions">
+      <button class="primary" data-corpus="heb" data-search="lemma:${esc(key)}">Show all ${count.toLocaleString()} occurrences</button>
+      ${root ? `<button data-corpus="heb" data-search="root:${esc(root[0])}">All words from this root</button>` : ''}
+      <button id="lxEq">How the versions translate it</button>
+    </div>
+    <div id="lxStats"><span class="spinner"></span> counting…</div>
+    <div id="lxEqOut"></div>
+    <div class="bdb" id="bdb">${bdbId ? '<span class="spinner"></span> loading BDB…' : '<span class="muted">No BDB entry linked.</span>'}</div>
+  </div>`;
+  if (bdbId) getJSON(`lex/bdb/${bdbId.split('.')[0]}.json`).then(d => {
+    let html = d[bdbId] || '';
+    // also root entry for context
+    const rootEntry = bdbId.split('.').slice(0, 2).join('.') + '.aa';
+    const rh = rootEntry !== bdbId && d[rootEntry] && /root-entry/.test(d[rootEntry]) ? `<div class="muted" style="margin-bottom:6px">${d[rootEntry]}</div>` : '';
+    $('#bdb').innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
+  }).catch(() => { $('#bdb').textContent = 'BDB not available.'; });
+  const info = await rpc('lemmaInfo', { corpus: 'heb', lemma: key });
+  const mx = Math.max(1, ...info.byBook.map(x => x[1]));
+  $('#lxStats').innerHTML = `<div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip" data-corpus="heb" data-search="${esc(f.replace(/־/g, ''))}+lemma:${esc(key)}"><span class="heb">${esc(f)}</span> <span class="muted">${n}</span></span>`).join('')}</div></div>
+    <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk" data-corpus="heb" data-search="lemma:${esc(key)}">${esc(bookName(bk))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
+  $('#lxEq').onclick = () => lemmaEquivalents('heb', key, ['lxx', 'tg', 'syr', 'vul']);
+}
+async function lemmaEquivalents(corpus, key, targets) {
+  const out = $('#lxEqOut');
+  out.innerHTML = '<span class="spinner"></span> searching…';
+  const res = await rpc('search', { corpus, query: 'lemma:' + key });
+  out.innerHTML = targets.map(t => `<div class="card" style="margin:8px 0"><h3>${esc(CMAP[t].name)}</h3><div id="eq_${t}"><span class="spinner"></span></div></div>`).join('');
+  for (const t of targets) {
+    const r = await rpc('equivalents', { sid: res.sid, target: t }, p => { const el = $('#eq_' + t); if (el) el.innerHTML = `<span class="spinner"></span> loading ${Math.round(p * 100)}%`; });
+    const el = $('#eq_' + t); if (el) el.innerHTML = eqTable(Object.assign(r, { rows: r.rows.slice(0, 10) }), t);
+  }
+}
+async function renderLxxLemma(body, key) {
+  await lxxLem();
+  const L = LXXLEM[+key] || [];
+  body.innerHTML = `<div class="lex"><div class="lh"><h2 class="gr" style="font-family:var(--grk)">${esc(L[0])}</h2><span class="d-x">${esc(tl(L[0] || '', 'greek'))}</span><span class="muted">${esc(L[2] || '')}</span></div>
+    <div style="font-size:1.1em;margin:4px 0"><b>${esc(L[1] || '')}</b></div>
+    <div class="actions"><button class="primary" data-corpus="lxx" data-search="lemma:${esc(L[0])}">Show all occurrences</button><button id="lxEq">Hebrew &amp; other equivalents</button></div>
+    <div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
+  const info = await rpc('lemmaInfo', { corpus: 'lxx', lemma: key });
+  const mx = Math.max(1, ...info.byBook.map(x => x[1]));
+  $('#lxStats').innerHTML = `<div class="muted">${info.count.toLocaleString()} occurrences</div><div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip gr" data-corpus="lxx" data-search="${esc(f)}">${esc(f)} <span class="muted">${n}</span></span>`).join('')}</div></div>
+   <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk">${esc(bookName(bk, 'lxx'))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
+  $('#lxEq').onclick = () => { hebLex(); lemmaEquivalents('lxx', L[0], ['heb', 'tg', 'vul']); };
+}
+
+/* ----- cross references ----- */
+async function renderXref(body) {
+  const { b, c, v } = ST.ref, k = `${c}:${v}`;
+  body.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
+  const d = await loadBook('xref', b);
+  const list = d && d.x && d.x[k] ? d.x[k] : [];
+  const sim = rpc('similar', { corpus: 'heb', book: b, key: k });
+  body.innerHTML = `<div class="xref"><h3>${esc(refStr(b, k))}: cross references</h3>${list.length ? list.map(([r, votes]) => `<div class="x" data-xr="${esc(r)}"><a class="ref" data-ref="${esc(r)}">${esc(r.replace(/\./g, ' ').replace(/ (\d+) (\d+)/, ' $1:$2'))}</a> <span class="votes">${votes} votes</span><div class="xt muted"></div></div>`).join('') : '<div class="muted">None listed.</div>'}
+    <h3 style="margin-top:16px">Verses sharing rare Hebrew words</h3><div id="simOut"><span class="spinner"></span> computing…</div>
+    <p class="muted">Cross references: OpenBible.info (CC BY). “Rare words” ranks verses by shared lemmas weighted by rarity.</p></div>`;
+  // fill target texts (WEB for NT, JPS for OT)
+  for (const el of $$('.x[data-xr]', body)) {
+    const r = parseOsis(el.dataset.xr); if (!r) continue;
+    const isOT = !!STRUCT[r.b];
+    loadBook(isOT ? 'jps' : 'web', r.b).then(dd => { const t = dd && dd.v[`${r.c}:${r.v}`]; if (t) $('.xt', el).textContent = t.length > 220 ? t.slice(0, 220) + '…' : t; });
+  }
+  const s = await sim;
+  const hb = {};
+  $('#simOut').innerHTML = s.rows.length ? (await Promise.all(s.rows.map(async r => { hb[r.b] = hb[r.b] || await loadBook('heb', r.b); const words = hb[r.b].v[r.k] || []; return `<div class="x"><a class="ref" data-ref="${esc(r.b)}.${r.k.replace(':', '.')}">${esc(refStr(r.b, r.k))}</a> <span class="votes">score ${r.score}</span><div class="he" style="font-size:1em">${joinHeb(words, new Set(r.shared))}</div></div>`; }))).join('') : '<div class="muted">None.</div>';
+}
+
+/* ----- passage tools: vocabulary + variant finder ----- */
+async function renderTools(body) {
+  const { b, c } = ST.ref;
+  body.innerHTML = `<div class="tools">
+    <div class="card" style="margin-bottom:12px"><h3>Variant finder</h3>
+      <div class="row">Compare MT with <select id="vfW"><option value="sp">Samaritan Pentateuch</option><option value="dss">Dead Sea Scrolls</option><option value="mam">MAM (pointing)</option></select>
+      in <select id="vfR"><option value="ch">${esc(bookName(b))} ${c}</option><option value="bk">all of ${esc(bookName(b))}</option></select>
+      <label class="muted"><input type="checkbox" id="vfO" checked> ignore spelling-only</label>
+      <button id="vfRun" class="primary">Find</button></div><div id="vfOut" class="muted">Lists every verse where the witness differs from the MT.</div></div>
+    <div class="card"><h3>Vocabulary list</h3>
+      <div class="row"><select id="voC"><option value="heb">Hebrew</option><option value="lxx">Greek (LXX)</option></select> for ${esc(bookName(b))} chapters <input id="voA" type="number" min="1" value="${c}" style="width:5em"> – <input id="voB" type="number" min="1" value="${c}" style="width:5em">
+      <label>max total occurrences <input id="voF" type="number" value="" placeholder="any" style="width:6em"></label><button id="voRun" class="primary">List</button></div><div id="voOut" class="muted">Lemmas in the passage with their frequency in the passage and in the whole corpus — for reading and teaching.</div></div>
+  </div>`;
+  $('#voRun').onclick = async () => {
+    const corpus = $('#voC').value;
+    $('#voOut').innerHTML = '<span class="spinner"></span>';
+    const r = await rpc('vocab', { corpus, book: bookIdFor(corpus, b), c1: +$('#voA').value, c2: +$('#voB').value });
+    const maxF = +$('#voF').value || Infinity;
+    if (corpus === 'heb') await hebLex(); else await lxxLem();
+    const rows = r.rows.filter(x => x[2] <= maxF);
+    $('#voOut').innerHTML = `<div class="muted">${rows.length} lemmas · ${r.total} words</div><table class="t"><tr><th>lemma</th><th>gloss</th><th class="n">here</th><th class="n">total</th></tr>${rows.map(([k, n, f]) => {
+      const L = corpus === 'heb' ? HEBLEX.lemmas[k] : LXXLEM[+k];
+      const w = L ? L[0] : k, g = corpus === 'heb' ? (L ? L[3] || L[6].split(/[;|]/)[0] : '') : (L ? L[1] : '');
+      return `<tr class="click" data-lemma="${corpus}:${esc(k)}"><td class="${corpus === 'heb' ? 'he' : 'gr'}" style="font-size:1em">${esc(w)}</td><td>${esc((g || '').slice(0, 60))}</td><td class="n">${n}</td><td class="n">${f}</td></tr>`;
+    }).join('')}</table>`;
+  };
+  $('#vfRun').onclick = async () => {
+    const wit = $('#vfW').value, whole = $('#vfR').value === 'bk', ign = $('#vfO').checked;
+    $('#vfOut').innerHTML = '<span class="spinner"></span>';
+    const [H, W] = await Promise.all([loadBook('heb', b), loadBook(wit, b)]);
+    if (!W) { $('#vfOut').innerHTML = `<span class="muted">${esc(CMAP[wit].name)} has no text for ${esc(bookName(b))}.</span>`; return; }
+    const out = [];
+    for (const k in H.v) {
+      if (!whole && +k.split(':')[0] !== c) continue;
+      const val = W.v[k]; if (!val) continue;
+      const heb = H.v[k];
+      if (wit === 'mam') {
+        const q = heb.map(w => (w[3] && w[3].q ? w[3].q[0] : w[0])).join(' ');
+        const a = Txt.hebPointed(q).replace(/ׇ/g, 'ָ'), m = Txt.hebPointed(val).replace(/ׇ/g, 'ָ');
+        if (a !== m) out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <span class="he" style="font-size:1em">${esc(Txt.stripHebAccents(val))}</span></div>`);
+        continue;
+      }
+      const base = consWords(heb.map(w => w[0]).join(' ').replace(/\//g, ''));
+      const texts = wit === 'dss' ? val : [['SP', val]];
+      for (const [sig, t] of texts) {
+        const d = diffHTML(base, t, { ortho: true });
+        const real = d.nChg + d.nAdd + (wit === 'dss' ? 0 : d.omitted.length);
+        if (real || (!ign && d.nOrth)) out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">${esc(sig)}</b> <span class="he" style="font-size:1em">${d.html}</span></div>`);
+      }
+    }
+    $('#vfOut').innerHTML = out.length ? `<div class="muted">${out.length} verses differ. Click a reference to open the witness view.</div>${out.join('')}` : 'No differences found.';
+    $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => { ST.rtab = 'witness'; renderReader(); }, 0)));
+  };
+}
+
+/* ---------------- scope ---------------- */
+const GROUPS = {
+  Torah: ['Gen', 'Exod', 'Lev', 'Num', 'Deut'], 'Former Prophets': ['Josh', 'Judg', '1Sam', '2Sam', '1Kgs', '2Kgs'],
+  'Latter Prophets': ['Isa', 'Jer', 'Ezek', 'Hos', 'Joel', 'Amos', 'Obad', 'Jonah', 'Mic', 'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal'],
+  'The Twelve': ['Hos', 'Joel', 'Amos', 'Obad', 'Jonah', 'Mic', 'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal'],
+  Writings: ['Ps', 'Prov', 'Job', 'Song', 'Ruth', 'Lam', 'Eccl', 'Esth', 'Dan', 'Ezra', 'Neh', '1Chr', '2Chr'],
+  Poetry: ['Ps', 'Prov', 'Job'], 'Five Megillot': ['Song', 'Ruth', 'Lam', 'Eccl', 'Esth'],
+  'Late Biblical Hebrew': ['Esth', 'Dan', 'Ezra', 'Neh', '1Chr', '2Chr'], 'Deuteronomistic History': ['Deut', 'Josh', 'Judg', '1Sam', '2Sam', '1Kgs', '2Kgs'],
+};
+GROUPS.Prophets = [...GROUPS['Former Prophets'], ...GROUPS['Latter Prophets']];
+function scopeBooks(s) {
+  if (!s) return null;
+  if (GROUPS[s]) return GROUPS[s];
+  return s.split(',').flatMap(part => {
+    const [a, z] = part.split('-').map(x => parseRef(x) && parseRef(x).b);
+    if (!a) return [];
+    if (!z) return [a];
+    const ord = CMAP.heb.books.map(x => x.id);
+    return ord.slice(ord.indexOf(a), ord.indexOf(z) + 1);
+  });
+}
+function fillScope() {
+  const sel = $('#scope');
+  sel.innerHTML = `<option value="">Whole Bible</option>${Object.keys(GROUPS).map(g => `<option>${g}</option>`).join('')}<optgroup label="Books">${CMAP.heb.books.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</optgroup><option value="custom">Custom range…</option>`;
+  sel.onchange = () => {
+    if (sel.value === 'custom') {
+      const v = prompt('Books or ranges, e.g. "Gen-Deut, Ps, Isa"', ST.scope || '');
+      if (v) { const o = document.createElement('option'); o.value = v; o.textContent = v; sel.insertBefore(o, sel.lastElementChild); sel.value = v; } else sel.value = ST.scope;
+    }
+    ST.scope = sel.value;
+  };
+}
+
+/* ---------------- builder ---------------- */
+const B_FIELDS = {
+  heb: [
+    ['word', 'Word / form', 'text', 'heb'], ['lemma', 'Lemma', 'text', 'heb'], ['root', 'Root', 'text', 'heb'], ['gloss', 'English gloss', 'text'],
+    ['pos', 'Part of speech', ['', 'verb', 'noun', 'name', 'adjective', 'pronoun', 'preposition', 'conjunction', 'adverb', 'particle']],
+    ['stem', 'Stem (binyan)', ['', 'qal', 'niphal', 'piel', 'pual', 'hiphil', 'hophal', 'hithpael', 'polel', 'polal', 'hithpolel', 'pilpel', 'qal-passive', '— Aramaic —', 'peal', 'peil', 'pael', 'haphel', 'aphel', 'hithpeel', 'hithpaal', 'shaphel', 'hophal']],
+    ['form', 'Verb form', ['', 'perfect', 'weqatal', 'imperfect', 'wayyiqtol', 'cohortative', 'jussive', 'imperative', 'participle', 'passive-participle', 'infinitive-construct', 'infinitive-absolute']],
+    ['person', 'Person', ['', '1', '2', '3']], ['gender', 'Gender', ['', 'masculine', 'feminine', 'common', 'both']],
+    ['number', 'Number', ['', 'singular', 'plural', 'dual']], ['state', 'State', ['', 'absolute', 'construct', 'determined']],
+    ['prefix', 'Prefix', ['', 'and', 'the', 'prep', 'interrogative', 'relative', 'none']],
+    ['suffix', 'Suffix', ['', 'any', 'none', 'pronominal', '1cs', '2ms', '2fs', '3ms', '3fs', '1cp', '2mp', '2fp', '3mp', '3fp', 'directional', 'paragogic']],
+    ['lang', 'Language', ['', 'hebrew', 'aramaic']], ['freq', 'Lemma frequency', 'text'],
+  ],
+  lxx: [
+    ['word', 'Word / form', 'text'], ['lemma', 'Lemma', 'text'], ['gloss', 'English gloss', 'text'],
+    ['pos', 'Part of speech', ['', 'noun', 'verb', 'adjective', 'article', 'pronoun', 'preposition', 'conjunction', 'adverb', 'particle', 'numeral', 'interjection']],
+    ['tense', 'Tense', ['', 'present', 'imperfect', 'future', 'aorist', 'perfect', 'pluperfect']], ['voice', 'Voice', ['', 'active', 'middle', 'passive']],
+    ['mood', 'Mood', ['', 'indicative', 'subjunctive', 'optative', 'imperative', 'infinitive', 'participle']], ['case', 'Case', ['', 'nominative', 'genitive', 'dative', 'accusative', 'vocative']],
+    ['person', 'Person', ['', '1', '2', '3']], ['gender', 'Gender', ['', 'masculine', 'feminine', 'neuter']], ['number', 'Number', ['', 'singular', 'plural']], ['freq', 'Lemma frequency', 'text'],
+  ],
+  other: [['word', 'Word (wildcards * ?)', 'text']],
+};
+let slots = [];
+function bFields() { return B_FIELDS[ST.corpus] || B_FIELDS.other; }
+function newSlot() { return { f: {}, neg: {}, rel: 'next', within: 3 }; }
+function renderBuilder() {
+  const box = $('#bSlots');
+  if (!slots.length) slots.push(newSlot());
+  const F = bFields();
+  box.innerHTML = slots.map((s, i) => `${i ? `<div class="rel"><select data-rel="${i}"><option value="next" ${s.rel === 'next' ? 'selected' : ''}>then next word</option><option value="within" ${s.rel === 'within' ? 'selected' : ''}>then within…</option><option value="any" ${s.rel === 'any' ? 'selected' : ''}>anywhere in verse</option></select>${s.rel === 'within' ? `<input type="number" min="1" max="50" data-within="${i}" value="${s.within}" style="width:4em"> words` : ''}</div>` : ''}
+    <div class="slot"><h4>Word ${i + 1} ${slots.length > 1 ? `<a data-del="${i}" title="remove">✕</a>` : ''}</h4>${F.map(([k, label, type, cls]) => `<label for="b_${i}_${k}">${label}</label>${Array.isArray(type)
+      ? `<select id="b_${i}_${k}" data-s="${i}" data-k="${k}">${type.map(o => `<option ${o.startsWith('—') ? 'disabled' : ''} value="${o}" ${s.f[k] === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`
+      : `<input id="b_${i}_${k}" data-s="${i}" data-k="${k}" class="${cls === 'heb' ? 'heb-in' : ''}" value="${esc(s.f[k] || '')}" ${k === 'freq' ? 'placeholder="e.g. 1 or <5"' : ''}>`}`).join('')}
+      <label>Exclude</label><select data-s="${i}" data-neg="1"><option value="">—</option>${F.map(([k, l]) => `<option value="${k}" ${s.negKey === k ? 'selected' : ''}>NOT ${l.toLowerCase()}</option>`).join('')}</select>
+    </div>`).join('');
+  $$('[data-k]', box).forEach(el => el.oninput = el.onchange = () => { slots[+el.dataset.s].f[el.dataset.k] = el.value; previewBuilder(); });
+  $$('[data-neg]', box).forEach(el => el.onchange = () => { slots[+el.dataset.s].negKey = el.value; previewBuilder(); });
+  $$('[data-rel]', box).forEach(el => el.onchange = () => { slots[+el.dataset.rel].rel = el.value; renderBuilder(); });
+  $$('[data-within]', box).forEach(el => el.oninput = () => { slots[+el.dataset.within].within = +el.value || 1; previewBuilder(); });
+  $$('[data-del]', box).forEach(el => el.onclick = () => { slots.splice(+el.dataset.del, 1); renderBuilder(); });
+  $$('input', box).forEach(el => el.addEventListener('focus', () => { lastInput = el; }));
+  previewBuilder();
+}
+function builderQuery() {
+  return slots.map((s, i) => {
+    const conds = Object.entries(s.f).filter(([, v]) => v && v.trim()).map(([k, v]) => (s.negKey === k ? '!' : '') + (k === 'word' ? v.trim() : `${k}:${v.trim().replace(/\s+/g, '-')}`));
+    const term = conds.length === 0 ? '*' : conds.length === 1 ? conds[0] : `[${conds.join(' ')}]`;
+    const rel = i === 0 ? '' : s.rel === 'next' ? ' ' : s.rel === 'any' ? ' & ' : ` ~${s.within} `;
+    return rel + term;
+  }).join('');
+}
+function previewBuilder() { $('#bPreview').textContent = builderQuery(); }
+
+/* ---------------- Hebrew keyboard ---------------- */
+let lastInput = null;
+function buildKeyboard() {
+  const rows = [
+    ['ק', 'ר', 'א', 'ט', 'ו', 'ן', 'ם', 'פ'], ['ש', 'ד', 'ג', 'כ', 'ע', 'י', 'ח', 'ל', 'ך', 'ף'], ['ז', 'ס', 'ב', 'ה', 'נ', 'מ', 'צ', 'ת', 'ץ'],
+    ['ְ', 'ֱ', 'ֲ', 'ֳ', 'ִ', 'ֵ', 'ֶ', 'ַ', 'ָ', 'ֹ', 'ֻ', 'ּ', 'ׁ', 'ׂ'],
+  ];
+  const k = $('#kbd');
+  k.innerHTML = rows.map((r, i) => `<div class="row">${r.map(c => `<button type="button" data-ch="${c}" title="${i === 3 ? 'vowel' : ''}">${i === 3 ? '◌' + c : c}</button>`).join('')}</div>`).join('') +
+    `<div class="row"><button type="button" class="small" data-ch=" ">space</button><button type="button" class="small" data-ch="*">*</button><button type="button" class="small" data-ch="?">?</button><button type="button" class="small" data-bs="1">⌫</button><button type="button" class="small" data-close="1">close</button></div>`;
+  k.onmousedown = e => e.preventDefault();
+  k.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.close) { k.hidden = true; return; }
+    const inp = lastInput && document.body.contains(lastInput) ? lastInput : $('#q');
+    const st = inp.selectionStart ?? inp.value.length, en = inp.selectionEnd ?? inp.value.length;
+    if (b.dataset.bs) { const a = Math.max(0, st === en ? st - 1 : st); inp.value = inp.value.slice(0, a) + inp.value.slice(en); inp.setSelectionRange(a, a); }
+    else { inp.value = inp.value.slice(0, st) + b.dataset.ch + inp.value.slice(en); inp.setSelectionRange(st + b.dataset.ch.length, st + b.dataset.ch.length); }
+    inp.dispatchEvent(new Event('input'));
+    inp.focus();
+  };
+}
+
+/* ---------------- history ---------------- */
+const getH = () => JSON.parse(localStorage.getItem('mikra.hist') || '[]');
+const getSaved = () => JSON.parse(localStorage.getItem('mikra.saved') || '[]');
+function addHistory(c, q, s) {
+  const h = getH().filter(x => !(x.c === c && x.q === q && x.s === s));
+  h.unshift({ c, q, s, t: Date.now() });
+  localStorage.setItem('mikra.hist', JSON.stringify(h.slice(0, 60)));
+}
+function openHist(btn) {
+  const pop = $('#histPop');
+  const item = (x, i, saved) => `<div class="item" data-i="${i}" data-saved="${saved ? 1 : ''}"><span class="muted">${esc(x.c)}</span> <code>${esc(x.q)}</code> ${x.s ? `<span class="muted">in ${esc(x.s)}</span>` : ''}${saved ? ` <a data-unsave="${i}" title="remove">✕</a>` : ''}</div>`;
+  const sv = getSaved(), h = getH();
+  pop.innerHTML = `<button id="saveCur" ${ST.q ? '' : 'disabled'}>★ Save current search</button><h4>Saved</h4>${sv.length ? sv.map((x, i) => item(x, i, true)).join('') : '<div class="muted">None yet.</div>'}<h4>Recent</h4>${h.map((x, i) => item(x, i)).join('') || '<div class="muted">None yet.</div>'}`;
+  placePop(pop, btn);
+  pop.onclick = e => {
+    if (e.target.id === 'saveCur') { const s = getSaved(); s.unshift({ c: ST.corpus, q: ST.q, s: ST.scope }); localStorage.setItem('mikra.saved', JSON.stringify(s)); openHist(btn); return; }
+    const un = e.target.closest('[data-unsave]'); if (un) { const s = getSaved(); s.splice(+un.dataset.unsave, 1); localStorage.setItem('mikra.saved', JSON.stringify(s)); openHist(btn); return; }
+    const it = e.target.closest('.item'); if (!it) return;
+    const x = (it.dataset.saved ? sv : h)[+it.dataset.i];
+    pop.hidden = true;
+    runSearch(x.c, x.q, { scope: x.s || '' });
+  };
+}
+function placePop(pop, btn) {
+  pop.hidden = false;
+  const r = btn.getBoundingClientRect();
+  pop.style.top = (r.bottom + 6) + 'px';
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px';
+}
+
+/* ---------------- settings popover ---------------- */
+function openSettings(btn) {
+  const pop = $('#settingsPop');
+  const trOpts = ['auto', 'none', 'jps', 'web', 'dra', 'tgen'].map(v => `<option value="${v}" ${S.trans === v ? 'selected' : ''}>${v === 'auto' ? 'automatic' : v === 'none' ? 'none' : esc(CMAP[v].name)}</option>`).join('');
+  pop.innerHTML = `<h4>Transliteration</h4>
+    <label><select id="sTr"><option value="off">off</option><option value="under">under the text</option><option value="only">instead of the text</option></select></label>
+    <label><select id="sTs"><option value="academic">academic (bərēšît)</option><option value="simple">simple (bereshit)</option></select></label>
+    <h4>Hebrew</h4>
+    <label><input type="checkbox" id="sAc"> cantillation accents</label>
+    <label><input type="checkbox" id="sVo"> vowel points</label>
+    <label>size <input type="range" id="sFs" min="1" max="2" step="0.05"></label>
+    <h4>Display</h4>
+    <label><input type="checkbox" id="sIl"> interlinear glosses in the reader</label>
+    <label><input type="checkbox" id="sPa"> show parsing codes / labels</label>
+    <label>concordance context <input type="number" id="sCx" min="2" max="20" style="width:4em"> words</label>
+    <label>translation under verses <select id="sTv">${trOpts}</select></label>
+    <label>theme <select id="sTh"><option value="light">light</option><option value="sepia">sepia</option><option value="dark">dark</option></select></label>`;
+  $('#sTr').value = S.translit; $('#sTs').value = S.tstyle; $('#sAc').checked = S.accents; $('#sVo').checked = S.vowels; $('#sFs').value = S.hfs;
+  $('#sIl').checked = S.interlinear; $('#sPa').checked = S.showParse; $('#sCx').value = S.ctx; $('#sTh').value = S.theme;
+  const upd = () => {
+    Object.assign(S, { translit: $('#sTr').value, tstyle: $('#sTs').value, accents: $('#sAc').checked, vowels: $('#sVo').checked, hfs: +$('#sFs').value, interlinear: $('#sIl').checked, showParse: $('#sPa').checked, ctx: +$('#sCx').value || 7, trans: $('#sTv').value, theme: $('#sTh').value });
+    saveS(); applySettings(); renderReader(); if (ST.res) renderResults();
+  };
+  $$('select,input', pop).forEach(el => el.onchange = upd);
+  $('#sFs').oninput = () => { S.hfs = +$('#sFs').value; applySettings(); };
+  placePop(pop, btn);
+}
+
+/* ---------------- columns dialog ---------------- */
+function openCols() {
+  const dlg = $('#colsDlg');
+  const choices = CORPORA.filter(c => c.kind !== 'xref');
+  dlg.innerHTML = `<div class="dlg"><button class="close" id="colsClose">Done</button><h2>Texts in the parallel view</h2><p class="muted">Pick the versions to show side by side (aligned by Hebrew verse numbering).</p>
+    <div class="colgrid">${choices.map(c => `<label><input type="checkbox" value="${c.id}" ${S.cols.includes(c.id) ? 'checked' : ''}> <span>${esc(c.name)}<br><span class="muted">${esc(c.license || '')}</span></span></label>`).join('')}</div>
+    <h3>Presets</h3><div class="chips">
+      <span class="chip" data-preset="heb,lxx,tg,jps">MT · LXX · Targum · JPS</span>
+      <span class="chip" data-preset="heb,mam,sp,dss">Hebrew witnesses</span>
+      <span class="chip" data-preset="heb,tg,tgen">Targum study</span>
+      <span class="chip" data-preset="heb,lxx,web">Hebrew–Greek</span>
+      <span class="chip" data-preset="heb,syr,vul,dra">Peshitta &amp; Vulgate</span>
+      <span class="chip" data-preset="heb,lxx,tg,syr,vul">All ancient versions</span></div></div>`;
+  dlg.showModal();
+  $$('input[type=checkbox]', dlg).forEach(el => el.onchange = () => { S.cols = $$('input:checked', dlg).map(x => x.value); saveS(); renderReader(); });
+  $$('[data-preset]', dlg).forEach(el => el.onclick = () => { S.cols = el.dataset.preset.split(','); saveS(); dlg.close(); renderReader(); });
+  $('#colsClose').onclick = () => dlg.close();
+}
+
+/* ---------------- help ---------------- */
+function openHelp() {
+  const dlg = $('#helpDlg');
+  const src = CORPORA.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.license || '')}</td><td>${esc(c.attribution || '')}${c.source ? ` <a href="${esc(c.source)}" target="_blank" rel="noopener">source</a>` : ''}${c.notes ? `<div class="muted">${esc(c.notes)}</div>` : ''}</td></tr>`).join('');
+  dlg.innerHTML = `<div class="dlg"><button class="close" id="helpClose">Close</button><h2>How to search</h2>
+  <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon.</p>
+  <h3>Words and phrases</h3>
+  <table>
+  <tr><td><code>ברא</code></td><td>a word by its consonants (vowels and accents ignored). Prefixes count as part of the word, so use <code>*ארץ</code> or <code>lemma:ארץ</code> to include הארץ, בארץ…</td></tr>
+  <tr><td><code>בָּרָא</code></td><td>with vowels: only that vocalization</td></tr>
+  <tr><td><code>*</code> <code>?</code></td><td>wildcards: any letters / one letter</td></tr>
+  <tr><td><code>"ויאמר אלהים"</code> or <code>ויאמר אלהים</code></td><td>words in sequence</td></tr>
+  <tr><td><code>A ~3 B</code></td><td>B within 3 words after A</td></tr>
+  <tr><td><code>A &amp; B</code></td><td>A and B anywhere in the same verse</td></tr>
+  <tr><td><code>[cond cond]</code> or <code>cond+cond</code></td><td>several conditions on one word</td></tr>
+  <tr><td><code>!cond</code></td><td>NOT (e.g. <code>[root:ברא !stem:qal]</code>)</td></tr>
+  <tr><td><code>a|b</code></td><td>OR inside a field (e.g. <code>stem:piel|pual</code>)</td></tr>
+  </table>
+  <h3>Hebrew fields (MT)</h3>
+  <table>
+  <tr><td><code>lemma:</code></td><td>dictionary form or Strong's number: <code>lemma:אמר</code>, <code>lemma:559</code>, <code>lemma:1254a</code></td></tr>
+  <tr><td><code>root:</code></td><td>all words derived from a root (BDB/OSHB root grouping): <code>root:קדש</code></td></tr>
+  <tr><td><code>gloss:</code></td><td>English meaning: <code>gloss:create</code>, <code>gloss:holy*</code></td></tr>
+  <tr><td><code>pos:</code></td><td>verb, noun, name, adjective, pronoun, preposition, conjunction, adverb, particle</td></tr>
+  <tr><td><code>stem:</code></td><td>qal, niphal, piel, pual, hiphil, hophal, hithpael, polel, polal, hithpolel, pilpel, qal-passive…; Aramaic peal, peil, pael, haphel, aphel, hithpeel, hithpaal, shaphel…</td></tr>
+  <tr><td><code>form:</code></td><td>perfect (qatal), weqatal, imperfect (yiqtol), wayyiqtol, cohortative, jussive, imperative, participle, passive-participle, infinitive-construct, infinitive-absolute</td></tr>
+  <tr><td><code>person: gender: number: state:</code></td><td>1/2/3; masculine/feminine/common; singular/plural/dual; absolute/construct/determined. Shorthand <code>pgn:3ms</code></td></tr>
+  <tr><td><code>suffix:</code></td><td>any, none, pronominal, directional, paragogic, or a person: <code>suffix:3ms</code>, <code>suffix:2</code></td></tr>
+  <tr><td><code>prefix:</code></td><td>and, the, prep, interrogative, relative, none</td></tr>
+  <tr><td><code>lang:</code></td><td>hebrew or aramaic</td></tr>
+  <tr><td><code>freq:</code></td><td>lemma frequency in the Bible: <code>freq:1</code> (hapax legomena), <code>freq:&lt;5</code>, <code>freq:2-10</code></td></tr>
+  <tr><td><code>morph:</code></td><td>raw OSHB code with wildcards: <code>morph:Vqp3*</code></td></tr>
+  </table>
+  <p>Ketiv/qere: both the written and the read form are searched.</p>
+  <h3>Greek fields (LXX)</h3>
+  <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
+  <h3>Other texts</h3><p>Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
+  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
+  <h3>Sources and licenses</h3><table>${src}</table>
+  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
+  dlg.showModal();
+  $('#helpClose').onclick = () => dlg.close();
+}
+
+/* ---------------- welcome ---------------- */
+function renderWelcome() {
+  const ex = [
+    ['heb', 'root:ברא', 'Every word from the root ברא'],
+    ['heb', '[root:קדש stem:hiphil]', 'Hiphil of קדש'],
+    ['heb', '[pos:verb form:wayyiqtol pgn:3ms] [lemma:אלהים]', 'wayyiqtol 3ms followed by אלהים'],
+    ['heb', 'lemma:חסד & lemma:אמת', 'חסד and אמת in the same verse'],
+    ['heb', '[stem:niphal form:participle suffix:none]', 'Niphal participles'],
+    ['heb', 'freq:1', 'Hapax legomena'],
+    ['heb', 'lemma:דבר ~3 lemma:יהוה', '“word … of YHWH” within 3 words'],
+    ['heb', 'lang:aramaic+pos:verb', 'Biblical Aramaic verbs'],
+    ['lxx', 'lemma:δικαιοσύνη', 'δικαιοσύνη in the Septuagint'],
+    ['lxx', '[pos:verb tense:aorist mood:imperative]', 'Aorist imperatives (LXX)'],
+    ['tg', 'מימרא', 'Memra in the Targumim'],
+    ['dss', 'אלוהים', 'Plene spelling in the scrolls'],
+  ];
+  $('#welcome').innerHTML = `<h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
+    <p>Search the Masoretic text by form, lemma, root and full grammatical parsing, then compare each verse across the Targum, Septuagint, Peshitta, Vulgate, the Samaritan Pentateuch and the Dead Sea Scrolls. Everything runs in your browser: once a text is loaded, searches take milliseconds.</p>
+    <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code>${esc(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
+    <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word.</p>`;
+}
+
+/* ---------------- wiring ---------------- */
+function switchCorpus() {
+  ST.corpus = $('#corpus').value;
+  slots = slots.map(s => ({ ...s, f: s.f.word ? { word: s.f.word } : {} }));
+  if (!$('#builder').hidden) renderBuilder();
+  const ph = { heb: 'Search… e.g. root:ברא stem:niphal   or   [lemma:אמר] ~3 [lemma:יהוה]', lxx: 'Search… e.g. lemma:λόγος   or   [tense:aorist mood:imperative]' }[ST.corpus] || 'Search words or phrases… (wildcards * ?)';
+  $('#q').placeholder = ph;
+}
+async function boot() {
+  [CORPORA, STRUCT] = await Promise.all([getJSON('corpora.json'), getJSON('structure.json')]);
+  CORPORA.forEach(c => { CMAP[c.id] = c; });
+  buildAliases();
+  $('#corpus').innerHTML = SEARCHABLE.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('');
+  fillScope();
+  renderWelcome();
+  buildKeyboard();
+  readHash();
+  $('#corpus').value = ST.corpus; $('#q').value = ST.q; $('#scope').value = ST.scope;
+  if (ST.scope && $('#scope').value !== ST.scope) { const o = document.createElement('option'); o.value = o.textContent = ST.scope; $('#scope').appendChild(o); $('#scope').value = ST.scope; }
+  switchCorpus();
+  $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
+  renderReader(true);
+  if (ST.q) runSearch();
+  // warm up Hebrew engine in the background after first paint
+  setTimeout(() => rpc('warm', { corpus: 'heb' }).catch(() => {}), 1500);
+}
+$('#searchForm').onsubmit = e => { e.preventDefault(); runSearch($('#corpus').value, $('#q').value, { scope: $('#scope').value === 'custom' ? '' : $('#scope').value }); };
+$('#corpus').onchange = switchCorpus;
+$('#q').addEventListener('focus', () => { lastInput = $('#q'); });
+$('#builderBtn').onclick = () => { const b = $('#builder'); b.hidden = !b.hidden; if (!b.hidden) renderBuilder(); };
+$('#bAdd').onclick = () => { slots.push(newSlot()); renderBuilder(); };
+$('#bClear').onclick = () => { slots = [newSlot()]; renderBuilder(); };
+$('#bRun').onclick = () => runSearch($('#corpus').value, builderQuery(), { scope: $('#scope').value });
+$('#kbdBtn').onclick = () => { $('#kbd').hidden = !$('#kbd').hidden; };
+$('#histBtn').onclick = e => { const p = $('#histPop'); if (!p.hidden) { p.hidden = true; return; } openHist(e.currentTarget); };
+$('#settingsBtn').onclick = e => { const p = $('#settingsPop'); if (!p.hidden) { p.hidden = true; return; } openSettings(e.currentTarget); };
+$('#helpBtn').onclick = openHelp;
+$('#colsBtn').onclick = openCols;
+$('#sortSel').onchange = e => { ST.sort = e.target.value; if (ST.tab === 'analysis') ST.tab = 'kwic'; renderResults(); };
+$$('#results .pane-tabs [data-tab]').forEach(b => b.onclick = () => { ST.tab = b.dataset.tab; renderResults(); });
+$$('#reader .pane-tabs [data-rtab]').forEach(b => b.onclick = () => { ST.rtab = b.dataset.rtab; writeHash(); renderReader(true); });
+$('#gotoForm').onsubmit = e => { e.preventDefault(); const r = parseRef($('#goto').value); if (r) gotoRef(r.b, r.c, r.v, { keepTab: true }); else $('#goto').select(); };
+function stepChapter(d) {
+  const ord = CMAP.heb.books.map(b => b.id);
+  let { b, c } = ST.ref; c += d;
+  if (c < 1) { const i = ord.indexOf(b) - 1; if (i < 0) return; b = ord[i]; c = STRUCT[b].length; }
+  if (c > STRUCT[b].length) { const i = ord.indexOf(b) + 1; if (i >= ord.length) return; b = ord[i]; c = 1; }
+  gotoRef(b, c, 1, { keepTab: true });
+}
+$('#prevCh').onclick = () => stepChapter(-1);
+$('#nextCh').onclick = () => stepChapter(1);
+$('#exportBtn').onclick = async () => {
+  if (!ST.sid) return;
+  const r = await rpc('export', { sid: ST.sid });
+  const csv = [['book', 'ref', 'hit', 'lemma', 'parsing', 'verse'], ...r.rows].map(row => row.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `mikra-${ST.corpus}-${ST.q.replace(/[^\w֐-׿]+/g, '_').slice(0, 40)}.csv`;
+  a.click();
+};
+// splitter
+(() => {
+  const sp = $('#splitter'), left = $('#results');
+  let drag = false;
+  sp.onmousedown = () => { drag = true; document.body.style.userSelect = 'none'; };
+  window.addEventListener('mouseup', () => { drag = false; document.body.style.userSelect = ''; });
+  window.addEventListener('mousemove', e => { if (!drag) return; const pct = Math.min(80, Math.max(20, 100 * e.clientX / window.innerWidth)); left.style.flex = `0 0 ${pct}%`; });
+})();
+document.addEventListener('click', e => {
+  for (const id of ['histPop', 'settingsPop']) { const p = $('#' + id); if (!p.hidden && !p.contains(e.target) && !e.target.closest('#histBtn,#settingsBtn')) p.hidden = true; }
+});
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
+  if (e.key === 'Escape') { $('#kbd').hidden = true; $('#histPop').hidden = true; $('#settingsPop').hidden = true; if (typing) document.activeElement.blur(); return; }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  else if (k === 'j') selectHit(Math.min(kwicRows.length - 1, curHit + 1));
+  else if (k === 'k') selectHit(Math.max(0, curHit - 1));
+  else if (k === ']') stepChapter(1);
+  else if (k === '[') stepChapter(-1);
+  else if (k === 'b') $('#builderBtn').click();
+  else if (k === '?') openHelp();
+  else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) { ST.rtab = { w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]; writeHash(); renderReader(true); }
+});
+window.addEventListener('hashchange', () => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+boot().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<div class="err">Failed to start: ${esc(err.message)}</div>`); });
+})();
