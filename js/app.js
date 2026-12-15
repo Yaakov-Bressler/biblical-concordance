@@ -577,7 +577,7 @@ async function renderLexicon(body) {
   body.innerHTML = `<div class="lex">
     <div class="lh"><h2>${esc(word)}</h2><span class="d-x" style="font-size:1.1em">${esc(xlit)}</span><span class="muted">${esc(pos)} · H${esc(key)} · ${count.toLocaleString()} occurrences</span></div>
     <div style="font-size:1.1em;margin:4px 0"><b>${esc(gloss)}</b></div>
-    <div class="muted">${esc(sdef)}</div>
+    <div class="muted" id="sdef">${esc(sdef)}</div>
     ${root ? `<div style="margin-top:6px">Root: <a data-root="${esc(root[0])}"><span class="he" style="font-size:1.2em">${esc(root[0])}</span></a> ${root[1] ? `<span class="muted">${esc(root[1])}</span>` : ''}</div>` : ''}
     ${family.length ? `<div class="chips">${family.slice(0, 40).map(([k, l]) => `<span class="chip" data-lemma="heb:${esc(k)}"><span class="heb">${esc(l[0])}</span> ${esc(l[3] || '')} <span class="muted">${l[7]}</span></span>`).join('')}</div>` : ''}
     <div class="actions">
@@ -589,6 +589,7 @@ async function renderLexicon(body) {
     <div id="lxEqOut"></div>
     <div class="bdb" id="bdb">${bdbId ? '<span class="spinner"></span> loading BDB…' : '<span class="muted">No BDB entry linked.</span>'}</div>
   </div>`;
+  getJSON('lex/heb-strong.json').then(d => { const el = $('#sdef'); if (el && d[key]) el.textContent = "Strong's: " + d[key]; }).catch(() => {});
   if (bdbId) getJSON(`lex/bdb/${bdbId.split('.')[0]}.json`).then(d => {
     let html = d[bdbId] || '';
     // also root entry for context
