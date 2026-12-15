@@ -83,6 +83,11 @@
       const pre = bare.length > 4 ? translitHebWord(word.replace(/\/?י[\u0591-\u05C7]*ה[\u0591-\u05C7]*ו[\u0591-\u05C7]*ה[\u0591-\u05C7]*$/, ''), simple) : '';
       return pre + (simple ? 'YHWH' : 'YHWH');
     }
+    // the Targumim write the divine name יְיָ (דַּייָ, וַייָ…)
+    if (/^[ודלבמכ]{0,2}יי$/.test(bare)) {
+      const m = /^(.*?)י[\u0591-\u05C7]*י[\u0591-\u05C7]*$/.exec(word.replace(/\//g, ''));
+      return (m && m[1] ? translitHebWord(m[1], simple) : '') + 'YHWH';
+    }
     const cl = clusters(word.replace(/\//g, ''));
     // first letter of the stem, after prefixes that OSHB marks with '/' (וּ/בְ/...)
     const pre = word.lastIndexOf('/') >= 0 && !/\//.test(word.slice(word.lastIndexOf('/') + 1, word.lastIndexOf('/') + 2)) ? word.slice(0, word.search(/\/(?=[^/]*$)/)) : '';
