@@ -1037,7 +1037,7 @@ function switchCorpus() {
   ST.corpus = $('#corpus').value;
   slots = slots.map(s => ({ ...s, f: s.f.word ? { word: s.f.word } : {} }));
   if (!$('#builder').hidden) renderBuilder();
-  const ph = { heb: 'Search… e.g. root:ברא stem:niphal   or   [lemma:אמר] ~3 [lemma:יהוה]', lxx: 'Search… e.g. lemma:λόγος   or   [tense:aorist mood:imperative]' }[ST.corpus] || 'Search words or phrases… (wildcards * ?)';
+  const ph = { heb: 'Search… e.g. [root:ברא stem:niphal]   or   [lemma:אמר] ~3 [lemma:יהוה]', lxx: 'Search… e.g. lemma:λόγος   or   [tense:aorist mood:imperative]' }[ST.corpus] || 'Search words or phrases… (wildcards * ?)';
   $('#q').placeholder = ph;
 }
 async function boot() {
