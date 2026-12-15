@@ -40,6 +40,10 @@ biblical research. It's a personal, non-commercial alternative to commercial Bib
   the WLC/BHS notes, the Samaritan Pentateuch and every Dead Sea Scroll that preserves the verse.
   Differences are highlighted as different word, plus, minus or spelling-only. The LXX, Targum,
   Pseudo-Jonathan, Peshitta and Vulgate appear in the same view.
+- **MT–LXX alignment**: in the Witnesses view the LXX is lined up with the Hebrew word by word,
+  with Greek pluses, Hebrew words the LXX doesn't render (minuses) and unusual renderings marked.
+  The alignment is learned automatically from the whole LXX (`build/build_align.py`), so treat the
+  marks as leads, not reconstructed readings.
 - **Variant finder**: lists every verse in a chapter or book where SP, the DSS or MAM differ from the MT.
 - **Lexicon**: the full BDB entry, Strong's definition, the root and its word family, every form
   with counts, distribution, and "how the versions translate it".
@@ -107,6 +111,7 @@ python build/build_hebrew.py      # heb/, lex/  (needs lxml)
 python build/build_versions.py    # lxx, syr, vul, web, dra, jps, tg, tgpj, tgen, tgpjen (needs text-fabric)
 python build/build_apparatus.py   # mam, sp, dss, xref
 python build/build_meta.py        # corpora.json, structure.json
+python build/build_align.py       # align/ (MT-LXX word alignment, from heb/ and lxx/)
 ```
 
 `build/fetch_sefaria.py` downloads the Targum and JPS files from Sefaria's public export bucket.

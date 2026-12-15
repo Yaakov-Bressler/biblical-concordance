@@ -61,6 +61,14 @@ attached to the surface form, as the source has it.
 - `dss`: `{"b":..,"v":{"1:1":[["1QIsaa","consonantal text"],["4Q55","..."]]}}`
   (one entry per scroll that preserves any part of the verse, words in order).
 
+## MT-LXX word alignment: `site/data/align/<Book>.json`
+Written by `build/build_align.py` from `heb/` and `lxx/` (no source clones needed).
+`{"b":"Gen","v":{"1:1":[A, M, P, U]}}` — `A[j]`: index of the MT word that LXX
+word `j` renders, or -1; `M`: MT word indices the LXX doesn't render (minus);
+`P`: LXX word indices with no MT counterpart (plus); `U`: LXX word indices whose
+rendering of that Hebrew word is rare across the LXX. Trailing empty lists are
+dropped. Jer 25–51, Exod 35–40 and Prov 24–31 (LXX order) have no alignment.
+
 ## Cross references: `site/data/xref/<Book>.json`
 `{"b":"Gen","x":{"1:1":[["Ps.90.2",62],["John.1.1",300]]}}` — targets as OSIS
 `Book.ch.v` or `Book.ch.v-Book.ch.v` range, OT targets in MT numbering, sorted

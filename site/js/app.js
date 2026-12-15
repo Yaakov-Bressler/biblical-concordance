@@ -9,7 +9,7 @@ const DATA = 'data/';
 /* ---------------- settings ---------------- */
 const DEFAULTS = {
   translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
-  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true,
+  cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, lxxAlign: true,
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
 const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
@@ -509,13 +509,50 @@ function diffHTML(baseWords, witText, opts = {}) {
   const counted = cls.filter((c, j) => c && !recon[j]);
   return { html, omitted, lost, nChg: counted.filter(c => c === 'd-chg').length, nAdd: counted.filter(c => c === 'd-add').length, nOrth: counted.filter(c => c === 'd-orth').length };
 }
+/** LXX row of the witnesses view, using the computed MT-LXX word alignment when there is one.
+    al = [A, M, P, U]: A[j] = MT word rendered by Greek word j (-1 none), M = MT words not rendered,
+    P = Greek pluses, U = Greek words whose rendering is unusual for that Hebrew word. */
+function lxxRow(heb, L, k, al, row) {
+  const g = L.v[k];
+  const orig = L.orig && L.orig[k] ? ` <span class="orig muted">(LXX ${esc(L.orig[k])})</span>` : '';
+  const sum = t => `<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.7em;display:inline-block;margin-inline-start:.6em">${t}</span>`;
+  if (!al) return row('LXX', 'Rahlfs', verseHTML('lxx', g) + orig + sum('no word alignment for this passage'), 'gr', 'ltr');
+  const [A = [], M = [], P = [], U = []] = al;
+  const Ps = new Set(P), Us = new Set(U);
+  const hw = i => esc(Txt.stripHebAccents(heb[i][0].replace(/\//g, '')));
+  const gword = j => {
+    const c = Ps.has(j) ? 'd-add' : Us.has(j) ? 'd-chg' : '';
+    const t = A[j] >= 0 ? `renders ${Txt.stripHebAll(heb[A[j]][0].replace(/\//g, ''))}${Us.has(j) ? ' (unusual rendering)' : ''}` : Ps.has(j) ? 'no MT counterpart (plus)' : 'no MT counterpart';
+    return `<span class="${c}" title="${esc(t)}">${grkWordHTML(g[j])}</span>`;
+  };
+  const counts = [U.length && U.length + ' unusual', P.length && P.length + ' plus', M.length && M.length + ' minus'].filter(Boolean).join(', ');
+  const minus = M.length ? ` <span class="d-del he" dir="rtl" title="MT words with no counterpart in the LXX">−${M.map(hw).join(' ')}</span>` : '';
+  const toggle = `<label class="muted" style="font-family:var(--ui);font-size:.75em;display:block;margin-top:4px"><input type="checkbox" id="lxxAlignChk" ${S.lxxAlign ? 'checked' : ''}> line up with the Hebrew word by word</label>`;
+  let html;
+  if (S.lxxAlign) {
+    // one cell per MT word with its Greek beneath; Greek pluses get their own cell after the
+    // MT word rendered just before them
+    const under = heb.map(() => []), after = heb.map(() => []), lead = [];
+    let last = -1;
+    g.forEach((_, j) => {
+      if (A[j] >= 0) { under[A[j]].push(j); last = Math.max(last, A[j]); }
+      else if (!Ps.has(j) && last >= 0) under[last].push(j); // unlinked article, particle...: keep with its neighbour
+      else (last < 0 ? lead : after[last]).push(j);
+    });
+    const Ms = new Set(M);
+    const cell = (h, gs, cls = '') => `<span class="alc ${cls}"><span class="he">${h}</span><span class="gr" dir="ltr">${gs.map(gword).join(' ') || '&nbsp;'}</span></span>`;
+    html = `<div class="algrid" dir="rtl">${lead.length ? cell('&nbsp;', lead, 'plus') : ''}${heb.map((_, i) => cell(Ms.has(i) ? `<span class="d-del">${hw(i)}</span>` : hw(i), under[i]) + (after[i].length ? cell('&nbsp;', after[i], 'plus') : '')).join('')}</div>`;
+  } else html = `<span class="gr" dir="ltr">${g.map((_, j) => gword(j)).join(' ')}</span>${minus}`;
+  return row('LXX', 'Rahlfs', html + orig + (counts ? sum(counts) : '') + toggle, '', 'ltr');
+}
 async function renderWitnesses(body) {
   const { b, c, v } = ST.ref;
   const k = `${c}:${v}`;
   body.innerHTML = '<div class="empty"><span class="spinner"></span></div>';
   const ids = ['heb', 'mam', 'sp', 'dss', 'lxx', 'tg', 'tgpj', 'syr', 'vul', 'jps'];
   const D = {};
-  await Promise.all(ids.map(id => loadBook(id, b).then(d => { D[id] = d; })));
+  let AL = null;
+  await Promise.all([...ids.map(id => loadBook(id, b).then(d => { D[id] = d; })), getJSON(`align/${b}.json`).then(d => { AL = d; }, () => {})]);
   if (D.lxx) await lxxLem();
   const heb = D.heb && D.heb.v[k];
   if (!heb) { body.innerHTML = '<div class="empty">No verse.</div>'; return; }
@@ -554,15 +591,16 @@ async function renderWitnesses(body) {
   if (D.sp && D.sp.v[k]) out += wrow('Samaritan Pent.', 'Tal & Florentin', D.sp.v[k]) + (D.sp.var && D.sp.var[k] ? row('', 'SP edition notes', `<ul class="notes">${D.sp.var[k].map(x => `<li>${esc(x)}</li>`).join('')}</ul>`) : '');
   if (D.dss && D.dss.v[k]) for (const [sc, t] of D.dss.v[k]) out += wrow(esc(sc), 'Qumran / Judean Desert', t, true);
   else if (CMAP.dss.books.some(x => x.id === b)) out += row('DSS', '', '<span class="muted" dir="ltr" style="font-family:var(--ui);font-size:.8em">not preserved in the scrolls</span>');
-  if (D.lxx && D.lxx.v[k]) out += row('LXX', 'Rahlfs', verseHTML('lxx', D.lxx.v[k]) + (D.lxx.orig && D.lxx.orig[k] ? ` <span class="orig muted">(LXX ${esc(D.lxx.orig[k])})</span>` : ''), 'gr', 'ltr');
+  if (D.lxx && D.lxx.v[k]) out += lxxRow(heb, D.lxx, k, AL && AL.v[k], row);
   if (D.tg && D.tg.v[k]) out += row('Targum', esc((CMAP.tg.books.find(x => x.id === b) || {}).source || '').replace(/^Sefaria: /, '').slice(0, 40), plainHTML(D.tg.v[k], 'tg'), 'tg');
   if (D.tgpj && D.tgpj.v[k]) out += row('Ps.-Jonathan', '', plainHTML(D.tgpj.v[k], 'tgpj'), 'tg');
   if (D.syr && D.syr.v[k]) out += row('Peshitta', 'Leiden (ETCBC)', plainHTML(D.syr.v[k], 'syr'), 'sy');
   if (D.vul && D.vul.v[k]) out += row('Vulgate', 'Clementine', plainHTML(D.vul.v[k], 'vul'), 'la', 'ltr');
   if (D.jps && D.jps.v[k]) out += row('JPS 1917', 'English', esc(D.jps.v[k]), 'en', 'ltr');
-  out += `<p class="muted" style="font-family:var(--ui)">Differences are computed word-by-word on consonants against the MT ketiv. Use <a data-rtab-go="tools">Passage tools → Variant finder</a> to list every verse in a chapter or book where a witness differs.</p></div>`;
+  out += `<p class="muted" style="font-family:var(--ui)">Differences are computed word-by-word on consonants against the MT ketiv. Use <a data-rtab-go="tools">Passage tools → Variant finder</a> to list every verse in a chapter or book where a witness differs. The LXX is lined up with the MT by an automatic word alignment learned from the whole LXX: a plus is a Greek word with no Hebrew counterpart, a minus a Hebrew word the Greek doesn't render, and an unusual rendering a Greek word rarely used for that Hebrew word. These are leads for a different Hebrew Vorlage or a free translation, not reconstructed readings.</p></div>`;
   body.innerHTML = out;
   $('#orthChk').onchange = e => { S.ortho = e.target.checked; saveS(); renderWitnesses(body); };
+  const la = $('#lxxAlignChk', body); if (la) la.onchange = e => { S.lxxAlign = e.target.checked; saveS(); renderWitnesses(body); };
   const g = $('[data-rtab-go]', body); if (g) g.onclick = () => { ST.rtab = 'tools'; renderReader(); };
 }
 
@@ -662,7 +700,7 @@ async function renderTools(body) {
   const { b, c } = ST.ref;
   body.innerHTML = `<div class="tools">
     <div class="card" style="margin-bottom:12px"><h3>Variant finder</h3>
-      <div class="row">Compare MT with <select id="vfW"><option value="sp">Samaritan Pentateuch</option><option value="dss">Dead Sea Scrolls</option><option value="mam">MAM (pointing)</option></select>
+      <div class="row">Compare MT with <select id="vfW"><option value="sp">Samaritan Pentateuch</option><option value="dss">Dead Sea Scrolls</option><option value="mam">MAM (pointing)</option><option value="lxx">Septuagint (word alignment)</option></select>
       in <select id="vfR"><option value="ch">${esc(bookName(b))} ${c}</option><option value="bk">all of ${esc(bookName(b))}</option></select>
       <label class="muted"><input type="checkbox" id="vfO" checked> ignore spelling-only</label>
       <button id="vfRun" class="primary">Find</button></div><div id="vfOut" class="muted">Lists every verse where the witness differs from the MT.</div></div>
@@ -686,7 +724,23 @@ async function renderTools(body) {
   $('#vfRun').onclick = async () => {
     const wit = $('#vfW').value, whole = $('#vfR').value === 'bk', ign = $('#vfO').checked;
     $('#vfOut').innerHTML = '<span class="spinner"></span>';
-    const [H, W] = await Promise.all([loadBook('heb', b), loadBook(wit, b)]);
+    const [H, W, AL] = await Promise.all([loadBook('heb', b), loadBook(wit, b), wit === 'lxx' ? getJSON(`align/${b}.json`).catch(() => null) : null]);
+    if (wit === 'lxx') {
+      if (!W || !AL) { $('#vfOut').innerHTML = `<span class="muted">No MT–LXX alignment for ${esc(bookName(b))}.</span>`; return; }
+      const out = [];
+      const hw = w => Txt.stripHebAll(w[0].split('/').join(''));
+      for (const k in AL.v) {
+        if (!whole && +k.split(':')[0] !== c) continue;
+        const [, M = [], P = [], U = []] = AL.v[k];
+        if (!(M.length + P.length + U.length)) continue;
+        const g = W.v[k] || [], heb = H.v[k] || [];
+        const bits = [P.length && `<span class="d-add">+${esc(P.map(j => g[j][0]).join(' '))}</span>`, M.length && `<span class="d-del he" dir="rtl">−${esc(M.map(i => hw(heb[i])).join(' '))}</span>`, U.length && `<span class="d-chg">${esc(U.map(j => g[j][0]).join(' '))}</span>`].filter(Boolean);
+        out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">LXX</b> <span class="gr" style="font-size:1em">${bits.join(' ')}</span></div>`);
+      }
+      $('#vfOut').innerHTML = out.length ? `<div class="muted">${out.length} verses where the LXX may differ (automatic alignment: plus, minus, unusual rendering). Click a reference to open the witness view.</div>${out.join('')}` : 'No differences found.';
+      $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => { ST.rtab = 'witness'; renderReader(); }, 0)));
+      return;
+    }
     if (!W) { $('#vfOut').innerHTML = `<span class="muted">${esc(CMAP[wit].name)} has no text for ${esc(bookName(b))}.</span>`; return; }
     const out = [];
     for (const k in H.v) {
