@@ -3,7 +3,7 @@ import json, os, sys
 sys.path.insert(0, os.path.dirname(__file__))
 from books import OSIS
 data = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..', 'site', 'data')
-ORDER = ['heb', 'bhs', 'mam', 'tg', 'tgpj', 'lxx', 'syr', 'vul', 'jps', 'web', 'dra', 'tgen', 'tgpjen', 'sp', 'dss', 'xref']
+ORDER = ['heb', 'bhs', 'mam', 'tg', 'tgpj', 'lxx', 'syr', 'vul', 'jps', 'kjv', 'bsb', 'asv', 'ylt', 'darby', 'rotherham', 'webster', 'geneva', 'bbe', 'wycliffe', 'web', 'dra', 'brenton', 'tgen', 'tgpjen', 'sp', 'dss', 'xref']
 corpora = []
 for cid in ORDER:
     p = os.path.join(data, cid, 'index.json')

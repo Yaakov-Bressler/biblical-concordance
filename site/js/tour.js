@@ -21,9 +21,9 @@ const CHAPTERS = [
 ];
 
 const STEPS = [
-  { ch: 'basics', title: 'Welcome to Mikra', body: `This tour shows you how to do everything in the concordance, with live examples. Use <b>Next</b> / <b>Back</b> (or the ← → keys), jump to any topic from the menu below, or press <b>Esc</b> to leave. You can reopen it any time from the <b>Tour</b> button.` },
+  { ch: 'basics', title: 'Welcome to Mikra', body: `This tour shows you how to do everything in the concordance, with live examples. Use <b>Next</b> / <b>Back</b> (or the ← → keys), jump to any topic from the menu below, or press <b>Esc</b> to leave. You can reopen it any time from the <b>Tour</b> button.<br><br>The tour shows the <b>Advanced</b> screen so you can see every tool; when it ends you go back to the mode you were in. The <b>Simple / Advanced</b> switch at the top right changes it any time.` },
   { ch: 'basics', el: '#corpus', title: '1. Choose what to search', body: `Pick the text: the <b>Hebrew Bible</b> (fully tagged), the <b>Septuagint</b> (tagged Greek), or the Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls or an English version (word and phrase search).` },
-  { ch: 'basics', el: '.qwrap', title: '2. Type a search', body: `Type a Hebrew word by its consonants (<code>ברא</code>) and vowels and accents are ignored. Type it with vowels (<code>בָּרָא</code>) to match only that vocalization. Use <code>*</code> and <code>?</code> as wildcards. No Hebrew keyboard? Click <b>⌨</b> for an on-screen one.` },
+  { ch: 'basics', el: '.qwrap', title: '2. Type a search', body: `You can type plain English (<code>love</code>), a verse (<code>Psalm 23</code>) or Hebrew. Type a Hebrew word by its consonants (<code>ברא</code>) and vowels and accents are ignored. Type it with vowels (<code>בָּרָא</code>) to match only that vocalization. Use <code>*</code> and <code>?</code> as wildcards. No Hebrew keyboard? Click <b>⌨</b> for an on-screen one.` },
   { ch: 'basics', el: '#scope', title: '3. Limit the range', body: `Search the whole Bible, a section (Torah, Prophets, Writings, Megillot, Late Biblical Hebrew…), one book, or choose <b>Custom range…</b> and type e.g. <code>Gen-Deut, Ps</code>.` },
   { ch: 'basics', el: '#status', title: '4. Run it', before: () => search('heb', 'root:ברא'), body: `I just searched <code>root:ברא</code>. The count shows hits and verses. The first search loads the Hebrew text (a few seconds); after that every search takes milliseconds.` },
   { ch: 'basics', el: '#resultsBody', title: '5. The concordance (KWIC)', body: `Each line is one hit with its context, keyword centered and parsed underneath. <b>Click a line</b> to open that verse in the reader on the right. Press <b>j</b> / <b>k</b> to step through hits.` },
@@ -52,10 +52,12 @@ const STEPS = [
   { ch: 'lexicon', el: '#readerBody', before: async () => { M().openLemma('heb', '1254a'); await wait(1500); }, title: 'Every use of a word', body: `Clicking a word opens this panel: dictionary form, transliteration, gloss, Strong's, the <b>root</b> and its word family, <b>all forms</b> with counts (click one to search it), the distribution across books, and the full <b>Brown–Driver–Briggs</b> entry below.` },
   { ch: 'lexicon', el: '#readerBody', title: 'Show all occurrences / translations', body: `<b>Show all occurrences</b> puts every use in the concordance on the left. Then the Analysis tab groups them by form and stem. <b>How the versions translate it</b> lists the words the LXX, Targum, Peshitta and Vulgate use in the same verses, with counts.` },
 
+  { ch: 'lexicon', el: '#lexicaBtn', title: 'Lexica: six languages', body: `<b>Lexica</b> (or the <kbd>d</kbd> key) opens dictionaries for Biblical Hebrew (BDB), Biblical Aramaic, Greek (Dodson, Abbott-Smith, Liddell–Scott–Jones), Latin (Lewis &amp; Short with a full form analyser), Targumic Aramaic (Jastrow) and Syriac (SEDRA, ETCBC). Type a word in any form, or an English meaning, or browse letter by letter. The <b>Paradigms</b> tab has reference tables plus every form actually attested in the Bible, and <b>Transliterate</b> converts Hebrew, Aramaic, Greek and Syriac to Latin letters (academic or simple) and back.` },
+  { ch: 'lexicon', el: '#readerBody', before: async () => { M().gotoRef('Gen', 1, 1); await rtab('parallel'); }, title: 'Click any word in any version', body: `In the parallel reader every word of the Targum, Peshitta and Vulgate is clickable too: a small card shows its dictionary form, meaning and parsing, with buttons to search for it or open the full entry. Tick <b>interlinear</b> to see a gloss under every word.` },
   { ch: 'more', el: '#readerBody', before: async () => { M().gotoRef('Gen', 1, 1); await rtab('xref'); }, title: 'Cross-references', body: `Cross-references for the selected verse (OpenBible.info, ranked by votes) with their text, plus <b>verses sharing rare Hebrew words</b>, a quick way to find allusions and parallels.` },
   { ch: 'more', el: '#readerBody', before: () => rtab('tools'), title: 'Vocabulary lists', body: `Also in Passage tools: list every lemma in a range of chapters with its frequency there and in the whole Bible. Set a maximum frequency to see only the rarer words.` },
   { ch: 'more', el: '#settingsBtn', title: 'Display settings', body: `⚙ controls <b>transliteration</b> (under or instead of the text; academic or simple), cantillation and vowels on/off, Hebrew size, interlinear, parsing labels, context width, the translation shown under verses, and light / sepia / dark themes.` },
-  { ch: 'more', el: '#helpBtn', title: 'Help and shortcuts', body: `<b>?</b> opens the full search-syntax reference and the list of sources and licenses. Shortcuts: <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> next/prev hit · <kbd>[</kbd>/<kbd>]</kbd> chapter · <kbd>b</kbd> builder · <kbd>p</kbd> <kbd>w</kbd> <kbd>l</kbd> <kbd>x</kbd> <kbd>t</kbd> reader tabs. The site also works offline for texts you've opened, and can be installed as an app from your browser menu.` },
+  { ch: 'more', el: '#helpBtn', title: 'Help and shortcuts', body: `<b>?</b> opens the full search-syntax reference and the list of sources and licenses. Shortcuts: <kbd>/</kbd> search · <kbd>j</kbd>/<kbd>k</kbd> next/prev hit · <kbd>[</kbd>/<kbd>]</kbd> chapter · <kbd>b</kbd> builder · <kbd>d</kbd> Lexica · <kbd>p</kbd> <kbd>w</kbd> <kbd>l</kbd> <kbd>x</kbd> <kbd>t</kbd> reader tabs. The site also works offline for texts you've opened, and can be installed as an app from your browser menu.` },
   { ch: 'more', title: "You're ready", body: `That's everything. Try the example searches on the start page, or reopen this tour from the <b>Tour</b> button at the top whenever you need it.` },
 ];
 
@@ -126,10 +128,12 @@ async function go(n) {
 function start(chapter) {
   if (!window.Mikra) return;
   ensureDom();
+  if (!running && Mikra.getMode && Mikra.getMode() === 'simple') { restoreMode = 'simple'; Mikra.setMode('advanced'); }
   running = true; document.body.classList.add('touring');
   localStorage.setItem('mikra.toured', '1');
   go(chapter ? Math.max(0, STEPS.findIndex(s => s.ch === chapter)) : 0);
 }
-function end() { running = false; token++; document.body.classList.remove('touring'); if (spot) spot.style.display = 'none'; if (box) box.innerHTML = ''; }
+let restoreMode = null;
+function end() { if (restoreMode) { Mikra.setMode(restoreMode); restoreMode = null; } running = false; token++; document.body.classList.remove('touring'); if (spot) spot.style.display = 'none'; if (box) box.innerHTML = ''; }
 window.Tour = { start, end, CHAPTERS };
 })();
