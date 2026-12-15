@@ -170,6 +170,11 @@ table.mat td.z { color: var(--line); }
 .d-chg { background: var(--chg); border-radius: 3px; }
 .d-orth { background: var(--orth); border-radius: 3px; }
 .recon { color: var(--muted); font-style: italic; }
+.algrid { display: flex; flex-wrap: wrap; gap: 6px 4px; }
+.alc { display: inline-flex; flex-direction: column; align-items: center; padding: 2px 5px; border: 1px solid var(--line); border-radius: 5px; }
+.alc .he { font-size: 1.05em; }
+.alc .gr { font-size: .9em; }
+.alc.plus { border-style: dashed; }
 .legend span { margin-right: 10px; padding: 0 4px; font-size: .85em; }
 .notes { font-size: .85em; }
 .notes li { margin: 2px 0; }
