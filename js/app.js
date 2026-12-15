@@ -10,11 +10,16 @@ const DATA = 'data/';
 const DEFAULTS = {
   translit: 'off', tstyle: 'academic', accents: true, vowels: true, hfs: 1.35, theme: 'light', interlinear: false,
   cols: ['heb', 'lxx', 'tg', 'jps'], ctx: 7, trans: 'auto', showParse: true, ortho: true, lxxAlign: true,
+  mode: 'simple', scols: ['heb', 'kjv'], simpleEn: 'kjv',
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
 const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
+const SIMPLE = () => S.mode === 'simple';
+const colsKey = () => (SIMPLE() ? 'scols' : 'cols');
 function applySettings() {
   document.documentElement.dataset.theme = S.theme;
+  document.body.classList.toggle('simple', SIMPLE());
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
   document.documentElement.style.setProperty('--hfs', S.hfs);
 }
 applySettings();
@@ -63,7 +68,8 @@ const SCRIPT_CLASS = c => {
   if (m.script === 'syriac') return 'sy';
   return m.lang === 'la' ? 'la' : 'en';
 };
-const SEARCHABLE = ['heb', 'lxx', 'mam', 'tg', 'tgpj', 'syr', 'vul', 'sp', 'dss', 'jps', 'web', 'dra', 'tgen', 'tgpjen'];
+const ENGLISH = ['jps', 'kjv', 'bsb', 'asv', 'ylt', 'darby', 'rotherham', 'webster', 'geneva', 'bbe', 'wycliffe', 'web', 'dra', 'brenton', 'tgen', 'tgpjen'];
+const SEARCHABLE = ['heb', 'lxx', 'mam', 'tg', 'tgpj', 'syr', 'vul', 'sp', 'dss', ...ENGLISH];
 
 /* ---------------- references ---------------- */
 const ALIAS = {};
@@ -156,7 +162,9 @@ function plainHTML(text, cid, hlIdx) {
   if (typeof text !== 'string') return '';
   let s = text;
   if (sc === 'hebrew') { if (!S.accents) s = Txt.stripHebAccents(s); if (!S.vowels) s = Txt.stripHebAll(s); }
-  if (hlIdx && hlIdx.size) s = s.split(/\s+/).map((t, i) => hlIdx.has(i) ? `<span class="w hl">${esc(t)}</span>` : esc(t)).join(' ');
+  const lx = window.Lexica && Lexica.CORPUS_LANG[cid];
+  if (lx) s = s.split(/\s+/).map((t, i) => `<span class="pw${hlIdx && hlIdx.has(i) ? ' hl' : ''}" data-lx="${lx}">${esc(t)}</span>`).join(' ');  // clickable: lexica.js
+  else if (hlIdx && hlIdx.size) s = s.split(/\s+/).map((t, i) => hlIdx.has(i) ? `<span class="w hl">${esc(t)}</span>` : esc(t)).join(' ');
   else s = esc(s);
   if (S.translit !== 'off' && ['hebrew', 'greek', 'syriac'].includes(sc)) {
     const x = esc(tl(text, sc));
@@ -206,7 +214,7 @@ async function showDetails(o, pin) {
     const q = w[3] && w[3].q;
     details.innerHTML = `<span class="d-word">${esc(hebSurface(w[0]))}</span>
       <span class="d-x">${esc(tl(w[0], 'hebrew'))}</span>
-      <span class="d-parse">${esc(Morph.describeHeb(w[2]))}</span>
+      <span class="d-parse">${Gloss.explainHTML(Morph.describeHeb(w[2]))}</span>
       ${L ? `<span>Lemma: <a data-lemma="heb:${lk}"><span class="d-word" style="font-size:1.2em">${esc(L[0])}</span></a> <span class="d-x">${esc(L[1])}</span> “${esc(L[3] || L[6].split(' | ')[0].slice(0, 80))}” <span class="muted">H${esc(lk)} · ${L[7]}×</span></span>` : ''}
       ${R ? `<span>Root: <a data-root="${esc(R[0])}"><span class="d-word" style="font-size:1.2em">${esc(R[0])}</span></a></span>` : ''}
       ${pref ? `<span class="muted">prefix: ${esc(pref)}</span>` : ''}
@@ -219,7 +227,7 @@ async function showDetails(o, pin) {
     await lxxLem();
     const w = o.w, L = LXXLEM[w[1]] || [];
     details.innerHTML = `<span class="d-grk">${esc(w[0])}</span> <span class="d-x">${esc(tl(w[0], 'greek'))}</span>
-      <span class="d-parse">${esc(Morph.describeGrk(w[2] || ''))}</span>
+      <span class="d-parse">${Gloss.explainHTML(Morph.describeGrk(w[2] || ''))}</span>
       <span>Lemma: <a data-lemma="lxx:${w[1]}"><span class="d-grk">${esc(L[0] || '')}</span></a> “${esc(L[1] || '')}” <span class="muted">${esc(L[2] || '')}</span></span>
       <span class="muted">${esc(w[2] || '')}</span>`;
     if (pin) openLemma('lxx', String(w[1]));
@@ -238,6 +246,7 @@ document.addEventListener('click', e => {
   if (r) { runSearch('heb', 'root:' + r.dataset.root); return; }
   const ref = e.target.closest('[data-ref]');
   if (ref) { const x = parseOsis(ref.dataset.ref); if (x) gotoRef(x.b, x.c, x.v); return; }
+  if (e.target.closest('[data-open-lexica]') && window.Lexica) { Lexica.openBrowser(); return; }
   const sq = e.target.closest('[data-search]');
   if (sq) { runSearch(sq.dataset.corpus || ST.corpus, sq.dataset.search); return; }
 });
@@ -250,9 +259,12 @@ function parseOsis(s) {
 /* ---------------- search ---------------- */
 const statusEl = $('#status');
 function setStatus(html) { statusEl.innerHTML = html; }
+let HINT = '';
 async function runSearch(corpus, q, opts = {}) {
+  HINT = opts.hint || '';
   if (corpus) ST.corpus = corpus;
   if (q !== undefined) ST.q = q;
+  if (![...$('#corpus').options].some(o => o.value === ST.corpus)) fillCorpus();
   $('#corpus').value = ST.corpus; $('#q').value = ST.q;
   if (opts.scope !== undefined) { ST.scope = opts.scope; $('#scope').value = ST.scope; }
   if (!ST.q.trim()) return;
@@ -263,7 +275,7 @@ async function runSearch(corpus, q, opts = {}) {
   const t0 = performance.now();
   try {
     const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope) }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
-    if (res.error) { $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); return; }
+    if (res.error) { ST.res = null; $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); return; }
     ST.sid = res.sid; ST.res = res; ST.sort = 'canon'; $('#sortSel').value = 'canon';
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
     setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s`);
@@ -272,17 +284,69 @@ async function runSearch(corpus, q, opts = {}) {
     $('#resultsBody').innerHTML = `<div class="err">${esc(err.message)}</div>`; setStatus('');
   }
 }
+const isLatin = q => /[a-z]/i.test(q) && !/[\u0590-\u05FF\u0370-\u03FF\u1F00-\u1FFF\u0700-\u074F]/.test(q);
+const hasSyntax = q => /\b[a-z]+:|[\[\]~&|!]/i.test(q);
+const ENGLISH_NAME = c => CMAP[c] ? CMAP[c].name.replace(/ \(.*\)$/, '') : c;
+function suggestions(q, corpus) {
+  const out = [];
+  const words = q.trim().split(/\s+/);
+  if (isLatin(q) && !hasSyntax(q)) {
+    if (CMAP[corpus].script !== 'latin') out.push(`<li><a data-corpus="${S.simpleEn}" data-search="${esc(q)}">Search the ${esc(ENGLISH_NAME(S.simpleEn))} for “${esc(q)}”</a></li>`);
+    if (corpus !== 'heb' && words.length === 1) out.push(`<li><a data-corpus="heb" data-search="gloss:${esc(q)}">Find the Hebrew words that mean “${esc(q)}”</a></li>`);
+    if (words.length > 1) out.push(`<li><a data-corpus="${esc(corpus)}" data-search="${esc(words.join(' & '))}">Find verses with all of these words, in any order</a></li>`);
+    for (const c of ['kjv', 'bsb', 'jps', 'web'].filter(c => c !== corpus && c !== S.simpleEn && CMAP[c]).slice(0, 2)) out.push(`<li><a data-corpus="${c}" data-search="${esc(q)}">Try the ${esc(ENGLISH_NAME(c))} instead (wording differs between translations)</a></li>`);
+  } else out.push('<li>Check the spelling, try fewer conditions, or use a wildcard: <code>*</code> for any letters.</li>');
+  return `<ul class="sugg">${out.join('')}</ul>`;
+}
+/** Understand what a beginner typed: a verse reference, a word in another script, or English. */
+function interpretQuery(corpus, q) {
+  const t = q.trim();
+  if (!t) return { corpus, q };
+  if (/\d/.test(t) && !hasSyntax(t.replace(/(\d)\s*:\s*(\d)/g, '$1.$2'))) {
+    const r = parseRef(t);
+    if (r) return { ref: r };
+  }
+  if (hasSyntax(t)) return { corpus, q: t };
+  const heb = /[\u05D0-\u05EA]/.test(t), grk = /[\u0370-\u03FF\u1F00-\u1FFF]/.test(t), syr = /[\u0710-\u074F]/.test(t);
+  const script = CMAP[corpus].script;
+  if (heb && SIMPLE() && words2(t) === 1 && !/[\u0591-\u05C7*?]/.test(t)) return { corpus: 'heb', q: 'lemma:' + t, hint: `Showing every form of ${esc(t)}, with prefixes and suffixes. <a data-corpus="heb" data-search="${esc(t)}">Only this exact spelling →</a>`, fallback: t };
+  if (heb && !['hebrew', 'aramaic'].includes(script) && !['tg', 'tgpj', 'sp', 'dss', 'mam'].includes(corpus)) return { corpus: 'heb', q: t, hint: `Searching the Hebrew Bible because you typed Hebrew letters.` };
+  if (grk && corpus !== 'lxx') return { corpus: 'lxx', q: t, hint: 'Searching the Septuagint because you typed Greek letters.' };
+  if (syr && corpus !== 'syr') return { corpus: 'syr', q: t };
+  if (isLatin(t) && CMAP[corpus].script !== 'latin') {
+    const words = t.split(/\s+/);
+    if (SIMPLE()) return { corpus: S.simpleEn, q: t, hint: `Showing “${esc(t)}” in the ${esc(ENGLISH_NAME(S.simpleEn))}.${words.length === 1 ? ` <a data-corpus="heb" data-search="gloss:${esc(t)}">See the Hebrew words behind “${esc(t)}” →</a>` : ''}` };
+    if (words.length === 1) return { corpus, q: 'gloss:' + t, hint: `Searching for words whose English meaning is “${esc(t)}”. <a data-corpus="${S.simpleEn}" data-search="${esc(t)}">Search the ${esc(ENGLISH_NAME(S.simpleEn))} text instead →</a>` };
+  }
+  if (SIMPLE() && isLatin(t) && words2(t) > 1 && CMAP[corpus].script === 'latin') return { corpus, q: t, fallbackAll: true };
+  return { corpus, q: t };
+}
+const words2 = t => t.split(/\s+/).length;
+async function smartSearch(corpus, q, scope) {
+  const r = interpretQuery(corpus, q);
+  if (r.ref) {
+    $('#q').value = '';
+    gotoRef(r.ref.b, r.ref.c, r.ref.v);
+    setStatus(`Opened <b>${esc(bookName(r.ref.b))} ${r.ref.c}:${r.ref.v}</b>. Type a word to search.`);
+    return;
+  }
+  await runSearch(r.corpus, r.q, { scope, hint: r.hint });
+  if (r.fallback && (!ST.res || ST.res.total === 0)) await runSearch(r.corpus, r.fallback, { scope });
+  if (r.fallbackAll && ST.res && ST.res.total === 0) await runSearch(r.corpus, r.q.trim().split(/\s+/).join(' & '), { scope, hint: `No verse has exactly “${esc(r.q)}”, so here are verses with all of those words.` });
+}
 let kwicRows = [], kwicFrom = 0, curHit = -1;
 async function renderResults() {
   $$('#results .pane-tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ST.tab));
   const body = $('#resultsBody');
   if (!ST.res) return;
-  if (ST.res.total === 0) { body.innerHTML = `<div class="empty">No results for <code>${esc(ST.q)}</code> in ${esc(CMAP[ST.corpus].name)}. Check the spelling or try fewer conditions. <a id="helpLink">Search syntax help</a></div>`; $('#helpLink').onclick = openHelp; return; }
+  if (ST.res.total === 0) { body.innerHTML = `<div class="empty">No results for <code>${esc(ST.q)}</code> in ${esc(CMAP[ST.corpus].name)}.${suggestions(ST.q, ST.corpus)} <a id="helpLink">Search help</a></div>`; $('#helpLink').onclick = openHelp; return; }
   if (ST.tab === 'analysis') return renderAnalysis();
   kwicRows = []; kwicFrom = 0; curHit = -1;
   body.innerHTML = '';
   body.scrollTop = 0;
+  if ((ST.corpus === 'heb' || ST.corpus === 'lxx') && SIMPLE()) await (ST.corpus === 'heb' ? hebLex() : lxxLem());
   await moreRows();
+  if (HINT) body.insertAdjacentHTML('afterbegin', `<div class="hint">${HINT}</div>`);
 }
 async function moreRows() {
   const body = $('#resultsBody');
@@ -324,22 +388,29 @@ function wordForKwic(w, cls, idx, kwset, inKw) {
   if (ST.corpus === 'heb') {
     const ww = [w[0], w[1], w[2]]; if (w[3]) ww.push({ q: [w[3], '', ''] });
     let h = hebWordHTML(ww, cls);
-    if (inKw && cls && S.showParse) h += `<span class="parse">${esc(Morph.describeHeb(w[2]))}</span>`;
+    if (inKw && cls && SIMPLE()) { const g = glossOf(w[1]); if (g) h += `<span class="parse gl">“${esc(g)}”</span>`; }
+    if (inKw && cls && S.showParse && !SIMPLE()) h += `<span class="parse">${Gloss.explainHTML(Morph.describeHeb(w[2]))}</span>`;
     return h;
   }
   if (ST.corpus === 'lxx') {
     let h = grkWordHTML(w, cls);
-    if (inKw && cls && S.showParse) h += `<span class="parse">${esc(Morph.describeGrk(w[2]))}</span>`;
+    if (inKw && cls && SIMPLE() && LXXLEM && LXXLEM[w[1]] && LXXLEM[w[1]][1]) h += `<span class="parse gl">“${esc(LXXLEM[w[1]][1].split(/[;,]/)[0])}”</span>`;
+    if (inKw && cls && S.showParse && !SIMPLE()) h += `<span class="parse">${Gloss.explainHTML(Morph.describeGrk(w[2]))}</span>`;
     return h;
   }
   const sc = CMAP[ST.corpus].script;
   const t = S.translit === 'only' && ['hebrew', 'greek', 'syriac'].includes(sc) ? tl(w[0], sc) : w[0];
   return `<span class="${cls ? 'w ' + cls : ''}">${esc(t)}</span>`;
 }
+function glossOf(lemmaStr) {
+  if (!HEBLEX || !lemmaStr) return '';
+  const L = HEBLEX.lemmas[lemKey(lemmaStr)];
+  return L ? (L[3] || (L[6] || '').split(/[;,|]/)[0]).slice(0, 40) : '';
+}
 function transFor(cid) {
   if (S.trans === 'none') return null;
   if (S.trans !== 'auto') return S.trans;
-  return { heb: 'jps', mam: 'jps', sp: 'jps', dss: 'jps', lxx: 'web', tg: 'tgen', tgpj: 'tgpjen', syr: 'web', vul: 'dra' }[cid] || null;
+  return { heb: 'jps', mam: 'jps', sp: 'jps', dss: 'jps', lxx: 'brenton', tg: 'tgen', tgpj: 'tgpjen', syr: 'web', vul: 'dra' }[cid] || null;
 }
 async function fillTranslations(root, tr) {
   for (const el of $$('[data-tr]', root)) {
@@ -449,7 +520,7 @@ async function renderReader(scroll) {
 }
 async function renderParallel(body, scroll) {
   const { b, c, v } = ST.ref;
-  const cols = S.cols.filter(x => CMAP[x]);
+  const cols = S[colsKey()].filter(x => CMAP[x]);
   if (cols.includes('heb') && (S.interlinear || true)) hebLex();
   if (cols.includes('lxx')) lxxLem();
   const books = await Promise.all(cols.map(cid => loadBook(cid, b)));
@@ -468,15 +539,18 @@ async function renderParallel(body, scroll) {
       let extra = '';
       if (cid === 'heb' && d.seg && d.seg[k]) extra = `<span class="seg" title="${d.seg[k] === 'p' ? 'petuchah' : 'setumah'}">${d.seg[k] === 'p' ? 'פ' : 'ס'}</span>`;
       if (cid === 'mam' && d.notes && d.notes[k]) extra = ` <span class="kq" title="${esc(d.notes[k].map(n => n[1]).join('\n'))}">◦</span>`;
-      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}">${verseHTML(cid, val, hl, { b, k })}${extra}${orig}</td>`;
+      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}">${verseHTML(cid, val, hl, { b, k })}${extra}${orig}</td>`;
     }).join('')}</tr>`;
   }
   body.innerHTML = `<div class="chapter-head"><h2>${esc(bookName(b))} ${c}</h2><span class="muted he" style="font-size:1em">${esc((CMAP.heb.books.find(x => x.id === b) || {}).he || '')}</span><span class="spacer"></span>
-    <label class="muted"><input type="checkbox" id="ilin" ${S.interlinear ? 'checked' : ''}> interlinear</label></div>
+    <label class="muted" title="Show how the Hebrew and Greek are pronounced, in English letters"><input type="checkbox" id="pron" ${S.translit !== 'off' ? 'checked' : ''}> pronunciation</label>
+    <label class="muted" title="Put the English meaning under every Hebrew and Greek word"><input type="checkbox" id="ilin" ${S.interlinear ? 'checked' : ''}> ${SIMPLE() ? 'word-by-word English' : 'interlinear'}</label></div>
     <table class="ptable"><colgroup><col style="width:3.2em">${cols.map(() => '<col>').join('')}</colgroup>${head}${rows}</table>`;
   $('#ilin').onchange = e => { S.interlinear = e.target.checked; saveS(); renderReader(); };
+  $('#pron').onchange = e => { S.translit = e.target.checked ? (S.translit === 'only' ? 'only' : 'under') : 'off'; if (S.tstyle === 'academic' && SIMPLE() && e.target.checked) S.tstyle = 'simple'; saveS(); renderReader(); if (ST.res) renderResults(); };
   $$('td.vn', body).forEach(td => td.onclick = () => { ST.ref.v = +td.dataset.goto; readerHL = null; writeHash(); $$('tr.cur', body).forEach(x => x.classList.remove('cur')); td.parentElement.classList.add('cur'); $('#goto').value = `${bookName(b)} ${c}:${ST.ref.v}`; });
   if (scroll) { const tr = $(`tr[data-v="${v}"]`, body); if (tr) tr.scrollIntoView({ block: 'center' }); }
+  if (window.Lexica) Lexica.afterRender(body, S.interlinear);
 }
 
 /* ----- witnesses ----- */
@@ -649,7 +723,7 @@ async function openLemma(corpus, key) {
   renderReader();
 }
 async function renderLexicon(body) {
-  if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry.</div>'; return; }
+  if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry. Words of the Targum, Peshitta and Vulgate open a dictionary popup.<br><br><button class="primary" data-open-lexica>Browse the Lexica</button></div>'; return; }
   const { corpus, key } = ST.lemma;
   if (corpus === 'lxx') return renderLxxLemma(body, key);
   await hebLex();
@@ -671,17 +745,21 @@ async function renderLexicon(body) {
     </div>
     <div id="lxStats"><span class="spinner"></span> counting…</div>
     <div id="lxEqOut"></div>
+    <div id="lxAug" data-hw="${esc(word)}"></div>
     <div class="bdb" id="bdb">${bdbId ? '<span class="spinner"></span> loading BDB…' : '<span class="muted">No BDB entry linked.</span>'}</div>
   </div>`;
+  if (window.Lexica) Lexica.augment($('#lxAug'), 'heb', key);
   getJSON('lex/heb-strong.json').then(d => { const el = $('#sdef'); if (el && d[key]) el.textContent = "Strong's: " + d[key]; }).catch(() => {});
   if (bdbId) getJSON(`lex/bdb/${bdbId.split('.')[0]}.json`).then(d => {
     let html = d[bdbId] || '';
     // also root entry for context
     const rootEntry = bdbId.split('.').slice(0, 2).join('.') + '.aa';
     const rh = rootEntry !== bdbId && d[rootEntry] && /root-entry/.test(d[rootEntry]) ? `<div class="muted" style="margin-bottom:6px">${d[rootEntry]}</div>` : '';
-    $('#bdb').innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
-  }).catch(() => { $('#bdb').textContent = 'BDB not available.'; });
+    const bd = $('#bdb'); if (!bd) return;
+    bd.innerHTML = `<div class="muted" style="font-family:var(--ui);font-size:.8em;margin-bottom:4px">Brown–Driver–Briggs (${esc(bdbId)})</div>${rh}${html || '<span class="muted">Entry text not available.</span>'}`;
+  }).catch(() => { const bd = $('#bdb'); if (bd) bd.textContent = 'BDB not available.'; });
   const info = await rpc('lemmaInfo', { corpus: 'heb', lemma: key });
+  if (!$('#lxStats')) return;   // panel was replaced while loading
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip" data-corpus="heb" data-search="${esc(f.replace(/־/g, ''))}+lemma:${esc(key)}"><span class="heb">${esc(f)}</span> <span class="muted">${n}</span></span>`).join('')}</div></div>
     <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk" data-corpus="heb" data-search="lemma:${esc(key)}">${esc(bookName(bk))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
@@ -703,8 +781,10 @@ async function renderLxxLemma(body, key) {
   body.innerHTML = `<div class="lex"><div class="lh"><h2 class="gr" style="font-family:var(--grk)">${esc(L[0])}</h2><span class="d-x">${esc(tl(L[0] || '', 'greek'))}</span><span class="muted">${esc(L[2] || '')}</span></div>
     <div style="font-size:1.1em;margin:4px 0"><b>${esc(L[1] || '')}</b></div>
     <div class="actions"><button class="primary" data-corpus="lxx" data-search="lemma:${esc(L[0])}">Show all occurrences</button><button id="lxEq">Hebrew &amp; other equivalents</button></div>
-    <div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
+    <div id="lxAug"></div><div id="lxStats"><span class="spinner"></span></div><div id="lxEqOut"></div></div>`;
+  if (window.Lexica) Lexica.augment($('#lxAug'), 'lxx', key);
   const info = await rpc('lemmaInfo', { corpus: 'lxx', lemma: key });
+  if (!$('#lxStats')) return;
   const mx = Math.max(1, ...info.byBook.map(x => x[1]));
   $('#lxStats').innerHTML = `<div class="muted">${info.count.toLocaleString()} occurrences</div><div class="card" style="margin:8px 0"><h3>Forms</h3><div class="chips">${info.forms.map(([f, n]) => `<span class="chip gr" data-corpus="lxx" data-search="${esc(f)}">${esc(f)} <span class="muted">${n}</span></span>`).join('')}</div></div>
    <div class="card" style="margin:8px 0"><h3>Distribution</h3><div class="bars">${info.byBook.map(([bk, n]) => `<span class="bk">${esc(bookName(bk, 'lxx'))}</span><div class="bar" style="width:${(100 * n / mx).toFixed(1)}%"></div><span>${n}</span>`).join('')}</div></div>`;
@@ -872,7 +952,7 @@ function renderBuilder() {
   const F = bFields();
   box.innerHTML = slots.map((s, i) => `${i ? `<div class="rel"><select data-rel="${i}"><option value="next" ${s.rel === 'next' ? 'selected' : ''}>then next word</option><option value="within" ${s.rel === 'within' ? 'selected' : ''}>then within…</option><option value="any" ${s.rel === 'any' ? 'selected' : ''}>anywhere in verse</option>${ST.corpus === 'heb' ? `<option value="clause" ${s.rel === 'clause' ? 'selected' : ''}>in the same clause</option><option value="phrase" ${s.rel === 'phrase' ? 'selected' : ''}>in the same phrase</option>` : ''}</select>${s.rel === 'within' ? `<input type="number" min="1" max="50" data-within="${i}" value="${s.within}" style="width:4em"> words` : ''}</div>` : ''}
     <div class="slot"><h4>Word ${i + 1} ${slots.length > 1 ? `<a data-del="${i}" title="remove">✕</a>` : ''}</h4>${F.map(([k, label, type, cls]) => `<label for="b_${i}_${k}">${label}</label>${Array.isArray(type)
-      ? `<select id="b_${i}_${k}" data-s="${i}" data-k="${k}">${type.map(o => `<option ${o.startsWith('—') ? 'disabled' : ''} value="${o}" ${s.f[k] === o ? 'selected' : ''}>${o || '—'}</option>`).join('')}</select>`
+      ? `<select id="b_${i}_${k}" data-s="${i}" data-k="${k}">${type.map(o => `<option ${o.startsWith('—') ? 'disabled' : ''} value="${o}" ${s.f[k] === o ? 'selected' : ''} title="${esc(Gloss.long(o))}">${o || '—'}${Gloss.short(o) ? ' – ' + esc(Gloss.short(o)) : ''}</option>`).join('')}</select>`
       : `<input id="b_${i}_${k}" data-s="${i}" data-k="${k}" class="${cls === 'heb' ? 'heb-in' : ''}" value="${esc(s.f[k] || '')}" ${k === 'freq' ? 'placeholder="e.g. 1 or <5"' : ''}>`}`).join('')}
       <label>Exclude</label><select data-s="${i}" data-neg="1"><option value="">—</option>${F.map(([k, l]) => `<option value="${k}" ${s.negKey === k ? 'selected' : ''}>NOT ${l.toLowerCase()}</option>`).join('')}</select>
     </div>`).join('');
@@ -950,7 +1030,7 @@ function placePop(pop, btn) {
 /* ---------------- settings popover ---------------- */
 function openSettings(btn) {
   const pop = $('#settingsPop');
-  const trOpts = ['auto', 'none', 'jps', 'web', 'dra', 'tgen'].map(v => `<option value="${v}" ${S.trans === v ? 'selected' : ''}>${v === 'auto' ? 'automatic' : v === 'none' ? 'none' : esc(CMAP[v].name)}</option>`).join('');
+  const trOpts = ['auto', 'none', ...ENGLISH.filter(c => CMAP[c])].map(v => `<option value="${v}" ${S.trans === v ? 'selected' : ''}>${v === 'auto' ? 'automatic' : v === 'none' ? 'none' : esc(CMAP[v].name)}</option>`).join('');
   pop.innerHTML = `<h4>Transliteration</h4>
     <label><select id="sTr"><option value="off">off</option><option value="under">under the text</option><option value="only">instead of the text</option></select></label>
     <label><select id="sTs"><option value="academic">academic (bərēšît)</option><option value="simple">simple (bereshit)</option></select></label>
@@ -980,17 +1060,20 @@ function openCols() {
   const dlg = $('#colsDlg');
   const choices = CORPORA.filter(c => c.kind !== 'xref');
   dlg.innerHTML = `<div class="dlg"><button class="close" id="colsClose">Done</button><h2>Texts in the parallel view</h2><p class="muted">Pick the versions to show side by side (aligned by Hebrew verse numbering).</p>
-    <div class="colgrid">${choices.map(c => `<label><input type="checkbox" value="${c.id}" ${S.cols.includes(c.id) ? 'checked' : ''}> <span>${esc(c.name)}<br><span class="muted">${esc(c.license || '')}</span></span></label>`).join('')}</div>
+    <div class="colgrid">${choices.map(c => `<label><input type="checkbox" value="${c.id}" ${S[colsKey()].includes(c.id) ? 'checked' : ''}> <span>${esc(c.name)}<br><span class="muted">${esc(c.license || '')}</span></span></label>`).join('')}</div>
     <h3>Presets</h3><div class="chips">
       <span class="chip" data-preset="heb,lxx,tg,jps">MT · LXX · Targum · JPS</span>
       <span class="chip" data-preset="heb,mam,sp,dss">Hebrew witnesses</span>
       <span class="chip" data-preset="heb,tg,tgen">Targum study</span>
-      <span class="chip" data-preset="heb,lxx,web">Hebrew–Greek</span>
+      <span class="chip" data-preset="heb,lxx,brenton">Hebrew–Greek</span>
+      <span class="chip" data-preset="heb,kjv,jps,bsb">MT · KJV · JPS · BSB</span>
+      <span class="chip" data-preset="heb,ylt,rotherham,asv">Literal English</span>
+      <span class="chip" data-preset="kjv,asv,ylt,darby,bsb,jps">Compare English versions</span>
       <span class="chip" data-preset="heb,syr,vul,dra">Peshitta &amp; Vulgate</span>
       <span class="chip" data-preset="heb,lxx,tg,syr,vul">All ancient versions</span></div></div>`;
   dlg.showModal();
-  $$('input[type=checkbox]', dlg).forEach(el => el.onchange = () => { S.cols = $$('input:checked', dlg).map(x => x.value); saveS(); renderReader(); });
-  $$('[data-preset]', dlg).forEach(el => el.onclick = () => { S.cols = el.dataset.preset.split(','); saveS(); dlg.close(); renderReader(); });
+  $$('input[type=checkbox]', dlg).forEach(el => el.onchange = () => { S[colsKey()] = $$('input:checked', dlg).map(x => x.value); saveS(); renderReader(); });
+  $$('[data-preset]', dlg).forEach(el => el.onclick = () => { S[colsKey()] = el.dataset.preset.split(','); saveS(); dlg.close(); renderReader(); });
   $('#colsClose').onclick = () => dlg.close();
 }
 
@@ -999,7 +1082,8 @@ function openHelp() {
   const dlg = $('#helpDlg');
   const src = CORPORA.map(c => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.license || '')}</td><td>${esc(c.attribution || '')}${c.source ? ` <a href="${esc(c.source)}" target="_blank" rel="noopener">source</a>` : ''}${c.notes ? `<div class="muted">${esc(c.notes)}</div>` : ''}</td></tr>`).join('');
   dlg.innerHTML = `<div class="dlg"><button class="close" id="helpClose">Close</button><h2>How to search</h2>
-  <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon.</p>
+  <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon. Words of the Targum, Peshitta and Vulgate are clickable too: they open the Jastrow, Syriac or Latin dictionary, and with <i>interlinear</i> on they get a word-by-word gloss.</p>
+  <p><b>Lexica</b> (button at the top, or <kbd>d</kbd>): browsable dictionaries for Biblical Hebrew and Aramaic (BDB), Greek (LSJ, Abbott-Smith, Dodson), Latin (Lewis &amp; Short, Whitaker's Words), Jewish Aramaic (Jastrow) and Syriac (ETCBC, SEDRA), with paradigm tables for every word and a transliteration converter.</p>
   <h3>Words and phrases</h3>
   <table>
   <tr><td><code>ברא</code></td><td>a word by its consonants (vowels and accents ignored). Prefixes count as part of the word, so use <code>*ארץ</code> or <code>lemma:ארץ</code> to include הארץ, בארץ…</td></tr>
@@ -1042,15 +1126,17 @@ function openHelp() {
   <h3>Greek fields (LXX)</h3>
   <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
   <h3>Other texts</h3><p>Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
-  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
+  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>d</kbd> Lexica · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
   <h3>Sources and licenses</h3><table>${src}</table>
-  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
+  <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Lexica: Liddell–Scott–Jones and Lewis &amp; Short (Perseus Digital Library, CC BY-SA 4.0), Abbott-Smith and Dodson (public domain), Whitaker's Words (free for any use), Jastrow (public domain, digitized by Sefaria), ETCBC Syriac Corpus (CC BY-NC 4.0) and SEDRA III (George A. Kiraz, Syriac Computing Institute; personal and academic non-profit use). This work makes use of the Syriac Electronic Data Retrieval Archive (SEDRA) by George A. Kiraz, distributed by the Syriac Computing Institute. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
   dlg.showModal();
   $('#helpClose').onclick = () => dlg.close();
 }
 
 /* ---------------- welcome ---------------- */
 function renderWelcome() {
+  if (!$('#welcome')) return;
+  if (SIMPLE()) return renderWelcomeSimple();
   const ex = [
     ['heb', 'root:ברא', 'Every word from the root ברא'],
     ['heb', '[root:קדש stem:hiphil]', 'Hiphil of קדש'],
@@ -1069,27 +1155,65 @@ function renderWelcome() {
     <h2>Mikra: a concordance of the Hebrew Bible and its ancient versions</h2>
     <p>Search the Masoretic text by form, lemma, root and full grammatical parsing, then compare each verse across the Targum, Septuagint, Peshitta, Vulgate, the Samaritan Pentateuch and the Dead Sea Scrolls. Everything runs in your browser: once a text is loaded, searches take milliseconds.</p>
     <div class="examples">${ex.map(([c, q, d]) => `<div class="ex" data-corpus="${c}" data-search="${esc(q)}"><code>${esc(q)}</code><div class="muted">${esc(d)} · ${esc(CMAP[c].name)}</div></div>`).join('')}</div>
-    <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word.</p>`;
+    <p class="muted">Tip: click any Hebrew word in the reader for its BDB entry, all of its forms, and how the LXX, Targum, Peshitta and Vulgate translate it. The <b>Witnesses</b> tab compares MT, MAM, SP and the scrolls word by word. Targum, Peshitta and Vulgate words open their dictionaries too, and <a data-open-lexica>Lexica</a> has dictionaries, paradigms and a transliterator for all six languages.</p>`;
+}
+
+function renderWelcomeSimple() {
+  const card = (icon, title, desc, items) => `<div class="wcard"><div class="wc-h"><span class="wc-i">${icon}</span><b>${title}</b></div><p class="muted">${desc}</p><div class="wc-items">${items}</div></div>`;
+  const s = (c, q, label) => `<button class="pill" data-corpus="${c}" data-search="${esc(q)}">${label || esc(q)}</button>`;
+  const r = (ref, label) => `<button class="pill" data-sref="${esc(ref)}">${esc(label || ref)}</button>`;
+  $('#welcome').innerHTML = `<div class="hero">
+    <h2>Explore the Bible in its original languages</h2>
+    <p>Type anything in the search box above: an English word, a verse, or a Hebrew word. Then click a result to read it next to the Hebrew, and click any Hebrew word to learn what it means.</p>
+    <div class="tour-cta"><button class="primary" id="wTour">▶ Show me how (3-minute tour)</button><a class="btnlink" href="guide.html">Step-by-step guide</a></div></div>
+    <div class="wcards">
+    ${card('🔎', 'Find a word', 'Every verse that uses a word, in English or Hebrew.', s('kjv', 'shepherd') + s('kjv', 'lovingkindness') + s('bsb', 'covenant') + s('heb', 'שלום', '<bdi>שלום</bdi> (peace)'))}
+    ${card('📖', 'Read a passage', 'Open a chapter with the Hebrew and English side by side.', r('Gen 1:1', 'Genesis 1') + r('Ps 23:1', 'Psalm 23') + r('Isa 53:1', 'Isaiah 53') + r('Deut 6:4', 'Deuteronomy 6:4'))}
+    ${card('🌱', 'Study a Hebrew word', 'See the Hebrew words behind an English idea, and every place they appear.', s('heb', 'gloss:love', 'Hebrew words for “love”') + s('heb', 'gloss:mercy', '… for “mercy”') + s('heb', 'lemma:חסד', '<bdi>חסד</bdi> (hesed, loyal love)') + s('heb', 'root:ברך', 'words from <bdi>ברך</bdi> (bless)'))}
+    ${card('🏛️', 'Compare ancient translations', 'How the Greek Septuagint renders a verse, side by side with the Hebrew.', r('Isa 7:14', 'Isaiah 7:14') + r('Gen 1:1', 'Genesis 1:1') + s('lxx', 'λόγος', '<bdi>λόγος</bdi> (word) in the Greek'))}
+    </div>
+    <p class="muted center">Want grammatical searches, manuscripts and statistics? Switch to <a data-mode="advanced">Advanced</a> at the top right. Hover over any underlined term for a plain-English explanation.</p>`;
 }
 
 /* ---------------- wiring ---------------- */
 document.addEventListener('click', e => { if (e.target.id === 'wTour' && window.Tour) Tour.start(); });
+document.addEventListener('click', e => { const m = e.target.closest('[data-mode]'); if (m) setMode(m.dataset.mode); });
+document.addEventListener('click', e => { const r = e.target.closest('[data-sref]'); if (r) { const x = parseRef(r.dataset.sref); if (x) gotoRef(x.b, x.c, x.v); } });
+$('#corpus').addEventListener('change', () => { if (SIMPLE() && ST.q && $('#q').value.trim()) smartSearch($('#corpus').value, $('#q').value, ''); });
+const SIMPLE_CORPORA = [['kjv', 'English: King James Version'], ['bsb', 'English: Berean Standard Bible (modern)'], ['jps', 'English: JPS 1917 (Jewish)'], ['heb', 'Hebrew (original text)'], ['lxx', 'Greek (Septuagint)']];
+function fillCorpus() {
+  const grp = (label, ids) => `<optgroup label="${label}">${ids.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('')}</optgroup>`;
+  const sel = $('#corpus');
+  if (SIMPLE()) {
+    sel.innerHTML = SIMPLE_CORPORA.filter(([c]) => CMAP[c]).map(([c, n]) => `<option value="${c}">${esc(n)}</option>`).join('');
+    if (!SIMPLE_CORPORA.some(([c]) => c === ST.corpus)) sel.insertAdjacentHTML('beforeend', `<option value="${ST.corpus}">${esc(CMAP[ST.corpus].name)}</option>`);
+  } else sel.innerHTML = grp('Hebrew Bible', ['heb', 'mam']) + grp('Ancient versions', ['lxx', 'tg', 'tgpj', 'syr', 'vul']) + grp('Manuscripts', ['sp', 'dss']) + grp('English', ENGLISH);
+  sel.value = ST.corpus;
+}
+function setMode(m) {
+  S.mode = m; saveS(); applySettings(); fillCorpus(); switchCorpus(); renderWelcome(); renderReader();
+  if (ST.res) renderResults();
+  if (m === 'simple') { const b = $('#builder'); if (b) b.hidden = true; if (['witness', 'tools'].includes(ST.rtab)) { ST.rtab = 'parallel'; renderReader(); } }
+}
 function switchCorpus() {
   ST.corpus = $('#corpus').value;
   slots = slots.map(s => ({ ...s, f: s.f.word ? { word: s.f.word } : {} }));
   if (!$('#builder').hidden) renderBuilder();
-  const ph = { heb: 'Search… e.g. root:ברא stem:niphal   or   [lemma:אמר] ~3 [lemma:יהוה]', lxx: 'Search… e.g. lemma:λόγος   or   [tense:aorist mood:imperative]' }[ST.corpus] || 'Search words or phrases… (wildcards * ?)';
+  const ph = SIMPLE() ? 'Type a word (love, shepherd, שלום), a verse (Psalm 23, Gen 1:1) or a phrase' : { heb: 'Search… e.g. root:ברא stem:niphal   or   [lemma:אמר] ~3 [lemma:יהוה]   or an English meaning: love', lxx: 'Search… e.g. lemma:λόγος   or   [tense:aorist mood:imperative]' }[ST.corpus] || 'Search words or phrases… (wildcards * ?)';
   $('#q').placeholder = ph;
 }
 async function boot() {
   [CORPORA, STRUCT] = await Promise.all([getJSON('corpora.json'), getJSON('structure.json')]);
   CORPORA.forEach(c => { CMAP[c.id] = c; });
   buildAliases();
-  $('#corpus').innerHTML = SEARCHABLE.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('');
+  fillCorpus();
+  const grp = (label, ids) => `<optgroup label="${label}">${ids.filter(c => CMAP[c]).map(c => `<option value="${c}">${esc(CMAP[c].name.replace(/ \(.*\)$/, ''))}</option>`).join('')}</optgroup>`;
+
   fillScope();
   renderWelcome();
   buildKeyboard();
   readHash();
+  fillCorpus();
   $('#corpus').value = ST.corpus; $('#q').value = ST.q; $('#scope').value = ST.scope;
   if (ST.scope && $('#scope').value !== ST.scope) { const o = document.createElement('option'); o.value = o.textContent = ST.scope; $('#scope').appendChild(o); $('#scope').value = ST.scope; }
   switchCorpus();
@@ -1101,7 +1225,7 @@ async function boot() {
   // warm up Hebrew engine in the background after first paint
   setTimeout(() => rpc('warm', { corpus: 'heb' }).catch(() => {}), 1500);
 }
-$('#searchForm').onsubmit = e => { e.preventDefault(); runSearch($('#corpus').value, $('#q').value, { scope: $('#scope').value === 'custom' ? '' : $('#scope').value }); };
+$('#searchForm').onsubmit = e => { e.preventDefault(); smartSearch($('#corpus').value, $('#q').value, SIMPLE() ? '' : ($('#scope').value === 'custom' ? '' : $('#scope').value)); };
 $('#corpus').onchange = switchCorpus;
 $('#q').addEventListener('focus', () => { lastInput = $('#q'); });
 $('#builderBtn').onclick = () => { const b = $('#builder'); b.hidden = !b.hidden; if (!b.hidden) renderBuilder(); };
@@ -1158,6 +1282,7 @@ document.addEventListener('keydown', e => {
   else if (k === '[') stepChapter(-1);
   else if (k === 'b') $('#builderBtn').click();
   else if (k === '?') openHelp();
+  else if (k === 'd' && window.Lexica) Lexica.openBrowser();
   else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) { ST.rtab = { w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]; writeHash(); renderReader(true); }
 });
 // a link to another #q=…/#r=… on this page (e.g. from the guide, or Back/Forward) re-reads the state
@@ -1179,6 +1304,8 @@ window.Mikra = {
   openLemma: (c, k) => openLemma(c, k),
   setReaderTab: t => { ST.rtab = t; writeHash(); renderReader(true); },
   setResultsTab: t => { ST.tab = t; renderResults(); },
+  getMode: () => S.mode,
+  setMode: m => setMode(m),
   openBuilder: on => { const b = $('#builder'); b.hidden = !on; if (on) renderBuilder(); },
 };
 boot().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<div class="err">Failed to start: ${esc(err.message)}</div>`); });
