@@ -879,6 +879,50 @@ async function similar(reqId, { corpus, book, key, limit = 15 }) {
   return { rows };
 }
 
+/* Autocomplete for lemma:/root: as the user types (Hebrew or Greek letters, or an English meaning). */
+let ROOTFREQ = null, LXXFREQ = null;
+async function suggest(reqId, { corpus, key, prefix, limit = 8 }) {
+  const p = String(prefix || '').trim();
+  if (!p || p.length > 40) return [];
+  const latin = /^[a-z][a-z -]*$/i.test(p);
+  const starts = (txt, w) => !!txt && new RegExp('(^|[^a-z])' + w.replace(/[^a-z ]/gi, ''), 'i').test(txt);
+  const out = [];
+  if (corpus === 'heb' || corpus === 'mam') {
+    if (!HEBLEX) HEBLEX = await getJSON('lex/heb.json');
+    const L = HEBLEX.lemmas, R = HEBLEX.roots, cp = Txt.hebCons(p);
+    if (!latin && !cp) return [];
+    if (key === 'root') {
+      if (!ROOTFREQ) { ROOTFREQ = new Map(); for (const k in L) if (L[k][5]) ROOTFREQ.set(L[k][5], (ROOTFREQ.get(L[k][5]) || 0) + L[k][7]); }
+      const seen = new Set();
+      for (const rid in R) {
+        const r = R[rid], c = Txt.hebCons(r[0]);
+        if (seen.has(c) || !(latin ? starts(r[1], p) : c.startsWith(cp))) continue;
+        seen.add(c);
+        out.push({ v: c, gloss: r[1] || '', n: ROOTFREQ.get(rid) || 0, exact: c === cp });
+      }
+    } else {
+      for (const k in L) {
+        const l = L[k];
+        if (!(latin ? starts(l[3], p) : Txt.hebCons(l[0]).startsWith(cp))) continue;
+        out.push({ v: l[0], gloss: l[3] || '', pos: l[2], n: l[7], exact: !latin && Txt.hebCons(l[0]) === cp, key: k });
+      }
+    }
+  } else if (corpus === 'lxx' && key !== 'root') {
+    if (!LXXLEM) LXXLEM = await getJSON('lxx/lemmas.json');
+    const ix = IDX.lxx && !(IDX.lxx instanceof Promise) ? IDX.lxx : null;
+    if (ix && !LXXFREQ) { LXXFREQ = new Map(); ix.lemmas.forEach((k, i) => { if (k !== '') LXXFREQ.set(+k, ix.lemFreq[i]); }); }
+    const gp = Txt.greek(p);
+    LXXLEM.forEach((l, i) => {
+      if (!(latin ? starts(l[1], p) : Txt.greek(l[0]).startsWith(gp))) return;
+      out.push({ v: l[0], gloss: l[1] || '', n: LXXFREQ ? LXXFREQ.get(i) || 0 : 0, exact: !latin && Txt.greek(l[0]) === gp });
+    });
+  }
+  // a few exact matches first (homonyms), then the most frequent words that start that way
+  out.sort((a, b) => b.n - a.n);
+  const ex = out.filter(x => x.exact).slice(0, 3);
+  return ex.concat(out.filter(x => !ex.includes(x))).slice(0, limit);
+}
+
 /* lemma distribution (for the lexicon panel) */
 async function lemmaInfo(reqId, { corpus, lemma }) {
   const ix = await getIndex(corpus, reqId);
@@ -909,6 +953,7 @@ const HANDLERS = {
   vocab: (id, a) => vocab(id, a),
   similar: (id, a) => similar(id, a),
   lemmaInfo: (id, a) => lemmaInfo(id, a),
+  suggest: (id, a) => suggest(id, a),
   warm: (id, a) => getIndex(a.corpus, id).then(() => ({ ok: true })),
 };
 

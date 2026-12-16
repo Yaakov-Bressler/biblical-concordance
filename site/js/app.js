@@ -340,6 +340,9 @@ function interpretQuery(corpus, q) {
     const r = parseRef(t);
     if (r) return { ref: r };
   }
+  // plain words such as "niphal ברא" or "imperative plural": read as one grammatical word
+  const nat = !hasSyntax(t) && window.QAssist && QAssist.naturalize(corpus, t);
+  if (nat) return { corpus: nat.corpus, q: nat.q, hint: `Read “${esc(t)}” as ${esc(nat.desc)}: <code>${qHTML(nat.q)}</code>. <a data-corpus="${esc(corpus)}" data-search="${esc('"' + t + '"')}">Search the exact words instead →</a>` };
   if (hasSyntax(t)) return { corpus, q: t };
   const heb = /[\u05D0-\u05EA]/.test(t), grk = /[\u0370-\u03FF\u1F00-\u1FFF]/.test(t), syr = /[\u0710-\u074F]/.test(t);
   const script = CMAP[corpus].script;
@@ -1155,6 +1158,7 @@ function openHelp() {
   dlg.innerHTML = `<div class="dlg"><button class="close" id="helpClose">Close</button><h2>How to search</h2>
   <p>Type Hebrew, Greek, Syriac, Latin or English words, or use <b>Builder</b> to put together a grammatical search without memorizing syntax. Results open in the parallel reader; hover any Hebrew or Greek word for <i>Instant Details</i>, and click it for the lexicon. Words of the Targum, Peshitta and Vulgate are clickable too: they open the Jastrow, Syriac or Latin dictionary, and with <i>interlinear</i> on they get a word-by-word gloss.</p>
   <p><b>Lexica</b> (button at the top, or <kbd>d</kbd>): browsable dictionaries for Biblical Hebrew and Aramaic (BDB), Greek (LSJ, Abbott-Smith, Dodson), Latin (Lewis &amp; Short, Whitaker's Words), Jewish Aramaic (Jastrow) and Syriac (ETCBC, SEDRA), with paradigm tables for every word and a transliteration converter.</p>
+  <p><b>Search assistant:</b> as you type, the box under the search bar shows how your search will be read, points out problems with a one-click fix, and suggests fields, values and dictionary words (<kbd>↓</kbd>/<kbd>↑</kbd> to choose, <kbd>Tab</kbd> or <kbd>Enter</kbd> to take one). Plain words work too: <code>niphal ברא</code> or <code>imperative plural</code> become a grammatical search.</p>
   <h3>Words and phrases</h3>
   <table>
   <tr><td><code>ברא</code></td><td>a word by its consonants (vowels and accents ignored). Prefixes count as part of the word, so use <code>*ארץ</code> or <code>lemma:ארץ</code> to include הארץ, בארץ…</td></tr>
@@ -1382,6 +1386,13 @@ window.Mikra = {
   setResultsTab: t => { ST.tab = t; renderResults(); },
   getMode: () => S.mode,
   setMode: m => setMode(m),
+  suggest: a => rpc('suggest', a),
+  fields: c => B_FIELDS[c] || B_FIELDS.other,
+  interpret: (c, q) => interpretQuery(c, q),
+  refLabel: r => `${bookName(r.b)} ${r.c}:${r.v}`,
+  corpusName: c => (CMAP[c] ? CMAP[c].name : c),
+  isTagged: c => c === 'heb' || c === 'lxx',
+  submit: () => $('#searchForm').requestSubmit(),
   openBuilder: on => { const b = $('#builder'); b.hidden = !on; if (on) renderBuilder(); },
 };
 boot().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<div class="err">Failed to start: ${esc(err.message)}</div>`); });
