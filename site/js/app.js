@@ -1499,6 +1499,7 @@ Layout.init({
     if (to === 'side') ST.stab = v; else ST.rtab = v;
     if (CORPORA.length) { renderReader(true); writeHash(); }
   },
+  onReflow: () => { if (CORPORA.length) renderReader(true); },
   onPanes: () => { if (CORPORA.length && Layout.sideVisible() && !$('#sideBody').firstChild) renderZone('side'); },
 });
 

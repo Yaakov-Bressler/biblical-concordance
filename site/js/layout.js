@@ -17,12 +17,15 @@ window.Layout = (() => {
   try { L = Object.assign(DEF(), JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* keep defaults */ }
   if (!PANES.every(p => L.order.includes(p))) L.order = PANES.slice();
   L.side = L.side.filter(v => VIEWS.includes(v));
-  let onViews = () => {}, onPanes = () => {};
+  let onViews = () => {}, onPanes = () => {}, onReflow = () => {};
   const save = () => localStorage.setItem(KEY, JSON.stringify(L));
   const narrow = () => matchMedia('(max-width: 900px)').matches;
   const pane = id => document.getElementById(id);
-  const sideOpen = () => L.side.length > 0 && !L.hidden.side;
-  const visible = id => !L.hidden[id] && (id !== 'side' || L.side.length > 0) && (!L.max || L.max === id);
+  // the phone view (body.phone, set by app.js) shows one pane at a time, so side-pane views fold back into the reader
+  const phone = () => document.body.classList.contains('phone');
+  const SIDE = () => (phone() ? [] : L.side);
+  const sideOpen = () => SIDE().length > 0 && !L.hidden.side;
+  const visible = id => (id === 'side' ? SIDE().length > 0 && !L.hidden.side : phone() || !L.hidden[id]) && (phone() || !L.max || L.max === id);
 
   function apply() {
     const main = $('#main');
@@ -34,7 +37,7 @@ window.Layout = (() => {
       const el = pane(id);
       el.style.order = i * 2;
       el.hidden = !shown.includes(id);
-      const col = !!L.collapsed[id] && !L.max && shown.length > 1;
+      const col = !!L.collapsed[id] && !L.max && shown.length > 1 && !phone();
       el.classList.toggle('collapsed', col);
       el.classList.toggle('maxed', L.max === id);
       el.style.setProperty('--grow', L.grow[id] || 1);
@@ -54,7 +57,7 @@ window.Layout = (() => {
     }
     // reader views: put each view's tab button in the zone that holds it
     const zr = $('#reader .zone-views'), zs = $('#side .zone-views');
-    VIEWS.forEach(v => { const b = $(`[data-rtab="${v}"]`); if (b) (L.side.includes(v) ? zs : zr).appendChild(b); });
+    VIEWS.forEach(v => { const b = $(`[data-rtab="${v}"]`); if (b) (SIDE().includes(v) ? zs : zr).appendChild(b); });
     $('#details').hidden = !L.details;
     save();
     onPanes();
@@ -215,7 +218,9 @@ window.Layout = (() => {
   });
 
   function init(opts) {
-    onViews = opts.onViews || onViews; onPanes = opts.onPanes || onPanes;
+    onViews = opts.onViews || onViews; onPanes = opts.onPanes || onPanes; onReflow = opts.onReflow || onReflow;
+    let wasPhone = phone();
+    new MutationObserver(() => { if (phone() !== wasPhone) { wasPhone = phone(); apply(); onReflow(); } }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     decorate();
     const main = $('#main');
     main.insertAdjacentHTML('beforeend', '<div id="sideDrop" hidden>Drop here to open it in a side pane</div>');
@@ -230,7 +235,7 @@ window.Layout = (() => {
   }
   return {
     init,
-    inSide: v => L.side.includes(v),
+    inSide: v => SIDE().includes(v),
     sideVisible: () => sideOpen() && !(L.max && L.max !== 'side'),
     moveView,
     expand: id => { if (L.collapsed[id] || L.hidden[id] || (L.max && L.max !== id)) { L.collapsed[id] = false; L.hidden[id] = false; if (L.max && L.max !== id) L.max = null; apply(); } },
