@@ -627,7 +627,7 @@ async function search(reqId, { corpus, query, scope, recon = 'partial', maxHits 
   const ms = performance.now() - t0;
   const sid = 's' + reqId;
   RESULTS[sid] = { ix, hits, terms, query, corpus };
-  for (const k of Object.keys(RESULTS)) if (k !== sid && Object.keys(RESULTS).length > 6) delete RESULTS[k];
+  for (const k of Object.keys(RESULTS)) if (k !== sid && Object.keys(RESULTS).length > 16) delete RESULTS[k];
   const verseSet = new Set(hits.map(h => h[0]));
   return { sid, total: hits.length, verses: verseSet.size, ms: Math.round(ms), capped: hits.length >= maxHits, reconSkipped: terms.length === 1 ? reconSkipped : 0, reconMode: ix.recon && ix.recon.size ? recon : null, reconPartial: ix.recon && ix.recon.size ? hits.reduce((a, h) => a + (h.slice(1).some(t => ix.recon.get(t) === 1) ? 1 : 0), 0) : 0, lemmaMatches: R_LEMMA.splice(0), plan: terms.map(t => ({ gap: t.gap, conds: t.conds })), stats: stats(ix, hits) };
 }
