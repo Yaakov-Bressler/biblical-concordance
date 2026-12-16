@@ -104,3 +104,26 @@ table.ref td .xl { font-size: .75em; }
 }
 .lx-body .sy, .lx-body .he, .lx-body .h, .lx-li .sy, .lx-li .he, .lx-a .sy, .lx-a .he, .lx-a .tg, .lx-h .he, .lx-h .sy, .pf { unicode-bidi: isolate; }
 .lxd-side input { direction: ltr; unicode-bidi: plaintext; text-align: start; }
+/* phone: full-screen Lexica with a one-line letter strip and a short list above the entry */
+body.phone #lexDlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; }
+body.phone .lxd-top { padding: 6px 8px; gap: 6px; padding-top: max(6px, env(safe-area-inset-top)); }
+body.phone .lxd-top > strong { display: none; }
+body.phone .lxd-top .seg { overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+body.phone .lxd-top .seg button { white-space: nowrap; padding: 4px 9px; }
+body.phone #lxLangs { order: 3; flex: 1 1 100%; }
+body.phone #lxModes { flex: 1 1 0; }
+body.phone #lxModes button { flex: 1; padding: 4px 6px; font-size: .92em; }
+body.phone .lxd-top .spacer { display: none; }
+body.phone .lxd-side { flex: 0 0 auto; max-height: 42%; }
+body.phone .lxd-side input { margin: 6px 8px; }
+body.phone .lxd-letters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 6px; }
+body.phone .lxd-letters button { flex: 0 0 auto; min-width: 34px; min-height: 34px; }
+body.phone .lx-li { padding: 8px 12px; }
+body.phone .lxd-main:has(.lxd-entry .lx-h) .lxd-list { max-height: 16dvh; }
+body.phone .lxd-entry, body.phone .lxd-para, body.phone .lxd-tl { padding: 12px 14px calc(16px + env(safe-area-inset-bottom)); }
+body.phone .lx-h h2 { font-size: 1.6em; }
+body.phone .pg { margin-inline: -14px; padding-inline: 14px; }
+body.phone table.pt { font-size: .9em; }
+body.phone table.pt th, body.phone table.pt td { padding: 3px 5px; }
+body.phone .tl-row { flex-direction: column; gap: 2px; }
+body.phone .tl-l { width: auto; flex: none; }
