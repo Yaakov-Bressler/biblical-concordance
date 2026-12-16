@@ -92,3 +92,9 @@ footer#details { position: relative; padding-right: 34px; }
   #layoutBtn { padding: 3px 7px; }
 }
 @media print { #wtabs, #side, .split { display: none !important; } }
+/* phone view (body.phone, one pane at a time with a bottom nav): side-pane views fold back into
+   the reader, so only the tabs stay; resizing and arranging controls are hidden */
+body.phone #side, body.phone .split, body.phone .pane-grip, body.phone .pane-ctl, body.phone #sideDrop, body.phone #layoutBtn, body.phone .pc-det { display: none !important; }
+body.phone .pane-title { display: none !important; }
+body.phone #wtabs { padding: 2px 6px 0; min-height: 30px; }
+body.phone .wt { max-width: 140px; min-width: 90px; padding: 4px 4px 4px 8px; }
