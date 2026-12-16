@@ -13,10 +13,12 @@ const DEFAULTS = {
   mode: 'simple', scols: ['heb', 'kjv'], simpleEn: 'kjv',
 };
 const S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('mikra.settings') || '{}'));
+let RVER = 0;  // bumped when display settings change, so cached tabs re-render
 const saveS = () => localStorage.setItem('mikra.settings', JSON.stringify(S));
 const SIMPLE = () => S.mode === 'simple';
 const colsKey = () => (SIMPLE() ? 'scols' : 'cols');
 function applySettings() {
+  RVER++;
   document.documentElement.dataset.theme = S.theme;
   document.body.classList.toggle('simple', SIMPLE());
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === S.mode));
@@ -94,14 +96,18 @@ const refStr = (b, k) => `${bookName(b)} ${k}`;
 const shortRef = (b, k) => `${b} ${k}`;
 
 /* ---------------- state + URL ---------------- */
-const ST = { corpus: 'heb', q: '', scope: '', ref: { b: 'Gen', c: 1, v: 1 }, tab: 'kwic', rtab: 'parallel', sid: null, sort: 'canon', res: null, lemma: null };
-function writeHash() {
+const ST = { corpus: 'heb', q: '', scope: '', ref: { b: 'Gen', c: 1, v: 1 }, tab: 'kwic', rtab: 'parallel', stab: 'lexicon', sid: null, sort: 'canon', res: null, lemma: null };
+function hashOf(st) {
   const p = new URLSearchParams();
-  if (ST.q) { p.set('q', ST.q); p.set('c', ST.corpus); if (ST.scope) p.set('s', ST.scope); }
-  p.set('r', `${ST.ref.b}.${ST.ref.c}.${ST.ref.v}`);
-  if (ST.rtab !== 'parallel') p.set('t', ST.rtab);
-  if (ST.lemma) p.set('l', ST.lemma.corpus + ':' + ST.lemma.key);
-  history.replaceState(null, '', '#' + p.toString());
+  if (st.q) { p.set('q', st.q); p.set('c', st.corpus); if (st.scope) p.set('s', st.scope); }
+  p.set('r', `${st.ref.b}.${st.ref.c}.${st.ref.v}`);
+  if (st.rtab !== 'parallel') p.set('t', st.rtab);
+  if (st.lemma) p.set('l', st.lemma.corpus + ':' + st.lemma.key);
+  return p.toString();
+}
+function writeHash() {
+  history.replaceState(null, '', '#' + hashOf(ST));
+  saveTabs();
 }
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
@@ -110,7 +116,7 @@ function readHash() {
   ST.scope = p.get('s') || '';
   const r = (p.get('r') || '').split('.');
   if (r.length === 3 && STRUCT[r[0]]) ST.ref = { b: r[0], c: +r[1], v: +r[2] };
-  if (p.get('t')) ST.rtab = p.get('t');
+  if (p.get('t')) { const t = p.get('t'); if (Layout.inSide(t)) ST.stab = t; else ST.rtab = t; }
   if (p.get('l')) { const [c, k] = p.get('l').split(':'); ST.lemma = { corpus: c, key: k }; }
 }
 
@@ -300,13 +306,15 @@ async function runSearch(corpus, q, opts = {}) {
   $('#corpus').value = ST.corpus; $('#q').value = ST.q;
   if (opts.scope !== undefined) { ST.scope = opts.scope; $('#scope').value = ST.scope; }
   if (!ST.q.trim()) return;
-  addHistory(ST.corpus, ST.q, ST.scope);
+  if (!opts.quiet) addHistory(ST.corpus, ST.q, ST.scope);
   writeHash();
   setStatus('<span class="spinner"></span> searching…');
+  const myTab = ACTIVE;
   $('#welcome') && ($('#welcome').hidden = true);
   const t0 = performance.now();
   try {
-    const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope), recon: S.dssRecon }, (p, c) => setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
+    const res = await rpc('search', { corpus: ST.corpus, query: ST.q, scope: scopeBooks(ST.scope), recon: S.dssRecon }, (p, c) => myTab === ACTIVE && setStatus(`<span class="spinner"></span> loading ${esc(CMAP[c].name)} ${Math.round(p * 100)}%`));
+    if (myTab !== ACTIVE) { TCACHE.delete(myTab); return; }  // the tab was switched away meanwhile: search again when it comes back
     if (res.error) { ST.res = null; $('#resultsBody').innerHTML = `<div class="err">${esc(res.error)}</div>`; setStatus(''); $('#qplan').hidden = true; return; }
     ST.sid = res.sid; ST.res = res; ST.sort = 'canon'; $('#sortSel').value = 'canon';
     renderPlan(res.plan, ST.q, res.lemmaMatches);
@@ -387,8 +395,10 @@ async function renderResults() {
 }
 async function moreRows() {
   const body = $('#resultsBody');
+  const myTab = ACTIVE;
   const page = await rpc('page', { sid: ST.sid, from: kwicFrom, count: 150, sort: ST.sort });
-  if (page.error) return;
+  if (myTab !== ACTIVE) return;
+  if (page.error) { if (page.error === 'expired' && ST.q) runSearch(undefined, undefined, { quiet: true }); return; }
   const startIdx = kwicRows.length;
   kwicRows.push(...page.rows);
   kwicFrom += page.rows.length;
@@ -542,18 +552,35 @@ async function gotoRef(b, c, v, opts = {}) {
   readerHL = opts.hl || null;
   writeHash();
   $('#goto').value = `${bookName(b)} ${c}:${v || 1}`;
-  if (ST.rtab === 'lexicon' && !opts.keepTab) ST.rtab = 'parallel';
+  if (ST.rtab === 'lexicon' && !opts.keepTab && !Layout.inSide('parallel')) ST.rtab = 'parallel';
   renderReader(true);
 }
+/* The reader views live in two zones: the reader pane and an optional side pane (js/layout.js),
+   so that, say, the lexicon can stay open next to the text. Each view is in exactly one zone. */
+const VIEWS = ['parallel', 'witness', 'lexicon', 'xref', 'tools'];
+const viewsIn = zone => VIEWS.filter(v => (zone === 'side') === Layout.inSide(v) && !(SIMPLE() && (v === 'witness' || v === 'tools')));
+/** Show reader view `v` in whichever pane holds it. */
+function showView(v, scroll) {
+  if (Layout.inSide(v)) { ST.stab = v; Layout.expand('side'); renderZone('side', scroll); }
+  else { ST.rtab = v; Layout.expand('reader'); renderZone('reader', scroll); }
+  writeHash();
+}
 async function renderReader(scroll) {
-  $$('#reader .pane-tabs [data-rtab]').forEach(b => b.classList.toggle('on', b.dataset.rtab === ST.rtab));
-  const body = $('#readerBody');
-  REG = REG.length > 20000 ? [] : REG;
-  if (ST.rtab === 'parallel') return renderParallel(body, scroll);
-  if (ST.rtab === 'witness') return renderWitnesses(body);
-  if (ST.rtab === 'lexicon') return renderLexicon(body);
-  if (ST.rtab === 'xref') return renderXref(body);
-  if (ST.rtab === 'tools') return renderTools(body);
+  REG = REG.length > 300000 ? [] : REG;
+  renderZone('reader', scroll);
+  if (Layout.sideVisible()) renderZone('side', scroll);
+}
+function renderZone(zone, scroll) {
+  const side = zone === 'side', key = side ? 'stab' : 'rtab', avail = viewsIn(zone);
+  if (!avail.includes(ST[key])) ST[key] = avail[0];
+  $$(`#${zone} .pane-tabs [data-rtab]`).forEach(b => b.classList.toggle('on', b.dataset.rtab === ST[key]));
+  const body = side ? $('#sideBody') : $('#readerBody'), v = ST[key];
+  if (!v) { body.innerHTML = '<div class="empty">Drag a view\'s tab here.</div>'; return; }
+  if (v === 'parallel') return renderParallel(body, scroll);
+  if (v === 'witness') return renderWitnesses(body);
+  if (v === 'lexicon') return renderLexicon(body);
+  if (v === 'xref') return renderXref(body);
+  if (v === 'tools') return renderTools(body);
 }
 async function renderParallel(body, scroll) {
   const { b, c, v } = ST.ref;
@@ -783,15 +810,14 @@ async function renderWitnesses(body) {
   body.innerHTML = out;
   $('#orthChk').onchange = e => { S.ortho = e.target.checked; saveS(); renderWitnesses(body); };
   const la = $('#lxxAlignChk', body); if (la) la.onchange = e => { S.lxxAlign = e.target.checked; saveS(); renderWitnesses(body); };
-  const g = $('[data-rtab-go]', body); if (g) g.onclick = () => { ST.rtab = 'tools'; renderReader(); };
+  const g = $('[data-rtab-go]', body); if (g) g.onclick = () => showView('tools');
 }
 
 /* ----- lexicon ----- */
 async function openLemma(corpus, key) {
   ST.lemma = { corpus, key: String(key) };
-  ST.rtab = 'lexicon';
-  writeHash();
-  renderReader();
+  showView('lexicon');
+  (corpus === 'lxx' ? lxxLem() : hebLex()).then(saveTabs, () => {});
 }
 async function renderLexicon(body) {
   if (!ST.lemma) { body.innerHTML = '<div class="empty">Click a Hebrew or Greek word to open its lexicon entry. Words of the Targum, Peshitta and Vulgate open a dictionary popup.<br><br><button class="primary" data-open-lexica>Browse the Lexica</button></div>'; return; }
@@ -926,7 +952,7 @@ async function renderTools(body) {
         out.push(`<div class="x"><a class="ref" data-ref="${b}.${k.replace(':', '.')}" data-wit="1">${esc(k)}</a> <b class="muted">LXX</b> <span class="gr" style="font-size:1em">${bits.join(' ')}</span></div>`);
       }
       $('#vfOut').innerHTML = out.length ? `<div class="muted">${out.length} verses where the LXX may differ (automatic alignment: plus, minus, unusual rendering). Click a reference to open the witness view.</div>${out.join('')}` : 'No differences found.';
-      $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => { ST.rtab = 'witness'; renderReader(); }, 0)));
+      $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => showView('witness'), 0)));
       return;
     }
     if (!W) { $('#vfOut').innerHTML = `<span class="muted">${esc(CMAP[wit].name)} has no text for ${esc(bookName(b))}.</span>`; return; }
@@ -950,7 +976,7 @@ async function renderTools(body) {
       }
     }
     $('#vfOut').innerHTML = out.length ? `<div class="muted">${out.length} verses differ. Click a reference to open the witness view.</div>${out.join('')}` : 'No differences found.';
-    $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => { ST.rtab = 'witness'; renderReader(); }, 0)));
+    $$('[data-wit]', $('#vfOut')).forEach(a => a.addEventListener('click', () => setTimeout(() => showView('witness'), 0)));
   };
 }
 
@@ -1204,7 +1230,7 @@ function openHelp() {
   <h3>Greek fields (LXX)</h3>
   <p><code>lemma:</code> (e.g. <code>lemma:ποιέω</code> or <code>lemma:G4160</code>), <code>gloss:</code>, <code>pos:</code>, <code>tense:</code> present/imperfect/future/aorist/perfect/pluperfect, <code>voice:</code>, <code>mood:</code>, <code>case:</code>, <code>person:</code>, <code>gender:</code>, <code>number:</code>, <code>freq:</code>, <code>morph:</code> (CCAT code, e.g. <code>morph:V.AAI*</code>). Accents are ignored.</p>
   <h3>Other texts</h3><p>In the Targumim the divine name is written <span class="he">יְיָ</span>; <code>יהוה</code>, <code>ייי</code> or <code>יי</code> find it with any prefix. Dead Sea Scrolls: by default a word counts if at least one of its letters survives; Settings ⚙ can restrict this to fully preserved words or include reconstructions. Targum, Peshitta, Vulgate, MAM, Samaritan Pentateuch, Dead Sea Scrolls and the English versions support word and phrase search with wildcards. Latin ignores j/i and v/u.</p>
-  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>d</kbd> Lexica · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
+  <h3>Keyboard</h3><p><kbd>/</kbd> search box · <kbd>j</kbd>/<kbd>k</kbd> next/previous result · <kbd>[</kbd>/<kbd>]</kbd> previous/next chapter · <kbd>b</kbd> builder · <kbd>w</kbd> witnesses · <kbd>p</kbd> parallel · <kbd>l</kbd> lexicon · <kbd>x</kbd> cross references · <kbd>d</kbd> Lexica · <kbd>n</kbd> new tab · <kbd>{</kbd>/<kbd>}</kbd> previous/next tab · <kbd>T</kbd> reopen closed tab · <kbd>Ctrl</kbd>-click open in a new tab · <kbd>?</kbd> help · <kbd>Esc</kbd> close</p>
   <h3>Sources and licenses</h3><table>${src}</table>
   <p class="muted">Lexicon: Open Scriptures Hebrew Lexicon (CC BY 4.0) with the public-domain Brown–Driver–Briggs and Strong's dictionaries. Hebrew glosses: <a href="https://github.com/STEPBible/STEPBible-Data" target="_blank" rel="noopener">STEPBible.org TBESH</a>, Tyndale House Cambridge (CC BY 4.0; sub-meanings split into alternative glosses). Lexica: Liddell–Scott–Jones and Lewis &amp; Short (Perseus Digital Library, CC BY-SA 4.0), Abbott-Smith and Dodson (public domain), Whitaker's Words (free for any use), Jastrow (public domain, digitized by Sefaria), ETCBC Syriac Corpus (CC BY-NC 4.0) and SEDRA III (George A. Kiraz, Syriac Computing Institute; personal and academic non-profit use). This work makes use of the Syriac Electronic Data Retrieval Archive (SEDRA) by George A. Kiraz, distributed by the Syriac Computing Institute. Fonts: Noto (OFL). This is a free, non-commercial site; several sources are licensed CC BY-NC.</p></div>`;
   dlg.showModal();
@@ -1255,6 +1281,227 @@ function renderWelcomeSimple() {
     <p class="muted center">Want grammatical searches, manuscripts and statistics? Switch to <a data-mode="advanced">Advanced</a> at the top right. Hover over any underlined term for a plain-English explanation.</p>`;
 }
 
+/* ---------------- workspace tabs ----------------
+   Each tab is a whole workspace: a search with its results, a place in the text, and the views
+   beside it. The tab you are in owns the page; others keep their rendered results (and scroll)
+   in a detached fragment, so switching back is instant. Tabs are saved in localStorage. */
+const TKEY = 'mikra.tabs';
+let TABS = [], ACTIVE = null, CLOSED = [];
+const TCACHE = new Map();
+const tabId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const curTab = () => TABS.find(t => t.id === ACTIVE);
+const BLANK = () => ({ corpus: ST.corpus, q: '', scope: '', ref: { ...ST.ref }, tab: 'kwic', rtab: 'parallel', stab: ST.stab, sort: 'canon', lemma: null });
+function lemmaLabel(l) {
+  if (!l) return '';
+  if (l.corpus === 'lxx') return LXXLEM && LXXLEM[l.key] ? LXXLEM[l.key][0] : '';
+  return HEBLEX && HEBLEX.lemmas[l.key] ? HEBLEX.lemmas[l.key][0] : '';
+}
+function snap() {
+  const prev = curTab(), l = ST.lemma;
+  const lab = lemmaLabel(l) || (prev && prev.st.lemma && l && prev.st.lemma.key === l.key ? prev.st.lab : '');
+  return { corpus: ST.corpus, q: ST.q, scope: ST.scope, ref: { ...ST.ref }, tab: ST.tab, rtab: ST.rtab, stab: ST.stab, sort: ST.sort, lemma: l ? { ...l } : null, lab };
+}
+function tabInfo(st) {
+  const ref = `${bookName(st.ref.b)} ${st.ref.c}`;
+  if (st.q) return { i: '⌕', t: st.q, tip: `Search: ${st.q}\nin ${CMAP[st.corpus] ? CMAP[st.corpus].name : st.corpus}${st.scope ? ' · ' + st.scope : ''}\nReader at ${ref}:${st.ref.v}` };
+  if (st.lemma && st.rtab === 'lexicon') { const w = lemmaLabel(st.lemma) || st.lab || 'Lexicon'; return { i: 'ℓ', t: w, tip: `Lexicon: ${w}` }; }
+  return { i: '❡', t: ref, tip: `Reading ${ref}:${st.ref.v}` };
+}
+function renderTabStrip() {
+  const list = $('#wtabs .wt-list');
+  if (!list || $('[contenteditable="true"]', list)) return;  // don't clobber a rename in progress
+  list.innerHTML = TABS.map(t => {
+    const x = tabInfo(t.st), on = t.id === ACTIVE;
+    return `<div class="wt${on ? ' on' : ''}" role="tab" aria-selected="${on}" draggable="true" data-id="${t.id}" title="${esc(x.tip)}&#10;Double-click to rename · middle-click to close · drag to reorder"><span class="wt-i">${x.i}</span><span class="wt-t">${esc(t.title || x.t)}</span><button class="wt-x" title="Close tab">×</button></div>`;
+  }).join('');
+  const on = $('.wt.on', list);
+  if (on && (on.offsetLeft < list.scrollLeft || on.offsetLeft + on.offsetWidth > list.scrollLeft + list.clientWidth)) list.scrollLeft = on.offsetLeft - 20;
+}
+function saveTabs() {
+  if (!ACTIVE) return;
+  const t = curTab(); if (t) t.st = snap();
+  try { localStorage.setItem(TKEY, JSON.stringify({ tabs: TABS.map(({ id, title, st }) => ({ id, title, st })), active: ACTIVE, closed: CLOSED.slice(-10) })); } catch (e) { /* storage full or blocked */ }
+  renderTabStrip();
+}
+function syncForm() {
+  fillCorpus();
+  $('#corpus').value = ST.corpus; $('#q').value = ST.q; $('#scope').value = ST.scope;
+  if (ST.scope && $('#scope').value !== ST.scope) { const o = document.createElement('option'); o.value = o.textContent = ST.scope; $('#scope').appendChild(o); $('#scope').value = ST.scope; }
+  switchCorpus();
+  $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
+  $('#sortSel').value = ST.sort;
+  $$('#results .pane-tabs [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === ST.tab));
+}
+function stashTab() {
+  const t = curTab(); if (!t) return;
+  t.st = snap();
+  const body = $('#resultsBody'), qp = $('#qplan'), top = body.scrollTop;
+  const frag = document.createDocumentFragment(), qf = document.createDocumentFragment();
+  while (body.firstChild) frag.appendChild(body.firstChild);
+  while (qp.firstChild) qf.appendChild(qp.firstChild);
+  TCACHE.set(t.id, { frag, qf, qh: qp.hidden, top, res: ST.res, sid: ST.sid, rows: kwicRows, from: kwicFrom, hit: curHit, hint: HINT, status: statusEl.innerHTML, ver: RVER, hl: readerHL });
+}
+function activate(id) {
+  const t = TABS.find(x => x.id === id); if (!t) return;
+  if (ACTIVE === id) return;
+  if (ACTIVE) stashTab();
+  ACTIVE = id;
+  Object.assign(ST, BLANK(), JSON.parse(JSON.stringify(t.st)));
+  delete ST.lab;
+  const c = TCACHE.get(id); TCACHE.delete(id);
+  const body = $('#resultsBody'), qp = $('#qplan');
+  body.innerHTML = ''; qp.innerHTML = '';
+  syncForm();
+  if (c && (c.res || !ST.q)) {
+    body.appendChild(c.frag); qp.appendChild(c.qf); qp.hidden = c.qh;
+    ST.res = c.res; ST.sid = c.sid; kwicRows = c.rows; kwicFrom = c.from; curHit = c.hit; HINT = c.hint; readerHL = c.hl;
+    setStatus(c.status);
+    body.scrollTop = c.top;
+    if (c.ver !== RVER) { if (ST.res) renderResults(); else renderWelcome(); }
+  } else {
+    ST.res = null; ST.sid = null; kwicRows = []; kwicFrom = 0; curHit = -1; HINT = ''; readerHL = null;
+    setStatus(''); qp.hidden = true;
+    if (ST.q) runSearch(undefined, undefined, { quiet: true });
+    else { body.innerHTML = '<div id="welcome"></div>'; renderWelcome(); }
+  }
+  renderReader(true);
+  history.replaceState(null, '', '#' + hashOf(ST));
+  saveTabs();
+}
+function newTab(st = {}, opts = {}) {
+  const t = { id: tabId(), title: opts.title || '', st: Object.assign(BLANK(), st) };
+  TABS.splice(TABS.findIndex(x => x.id === ACTIVE) + 1, 0, t);
+  if (opts.background) {
+    saveTabs();
+    const el = $(`.wt[data-id="${t.id}"]`); if (el) el.classList.add('fresh');
+  } else {
+    activate(t.id);
+    if (opts.focus) { $('#q').focus(); }
+  }
+  return t;
+}
+function closeTab(id) {
+  const i = TABS.findIndex(x => x.id === id); if (i < 0) return;
+  if (id === ACTIVE) curTab().st = snap();
+  const [t] = TABS.splice(i, 1);
+  TCACHE.delete(id);
+  CLOSED.push({ title: t.title, st: t.st });
+  if (id !== ACTIVE) return saveTabs();
+  ACTIVE = null;
+  if (!TABS.length) TABS.push({ id: tabId(), title: '', st: Object.assign(BLANK(), { ref: t.st.ref }) });
+  activate(TABS[Math.min(i, TABS.length - 1)].id);
+}
+function reopenTab() { const c = CLOSED.pop(); if (c) newTab(c.st, { title: c.title }); }
+function cycleTab(d) {
+  if (TABS.length < 2) return;
+  const i = TABS.findIndex(x => x.id === ACTIVE);
+  activate(TABS[(i + d + TABS.length) % TABS.length].id);
+}
+function initTabs() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(TKEY) || 'null'); } catch (e) { /* ignore */ }
+  const here = snap();  // what the address bar asked for (readHash already ran)
+  if (saved && Array.isArray(saved.tabs)) {
+    TABS = saved.tabs.filter(t => t && t.id && t.st && t.st.ref && STRUCT[t.st.ref.b]);
+    CLOSED = Array.isArray(saved.closed) ? saved.closed : [];
+  }
+  if (!TABS.length) { TABS = [{ id: tabId(), title: '', st: here }]; ACTIVE = TABS[0].id; return; }
+  let act = TABS.find(t => t.id === saved.active) || TABS[0];
+  // a link to a different search or passage opens in its own tab instead of replacing one
+  if (location.hash.length > 1 && hashOf(here) !== hashOf(act.st)) {
+    act = TABS.find(t => hashOf(t.st) === hashOf(here));
+    if (!act) { act = { id: tabId(), title: '', st: here }; TABS.push(act); }
+  }
+  ACTIVE = act.id;
+  Object.assign(ST, act.st);
+  delete ST.lab;
+}
+/* ctrl/cmd-click or middle-click: open a link, word, verse or result in a new tab (shift: and go there) */
+const NEWTAB_SEL = '[data-lemma],[data-ref],[data-sref],[data-search],[data-root],[data-q],#resultsBody [data-h],.w[data-i]';
+function linkState(el) {
+  const lexView = Layout.inSide('lexicon') ? { stab: 'lexicon' } : { rtab: 'lexicon' };
+  if (el.dataset.lemma) { const [c, k] = el.dataset.lemma.split(':'); return { lemma: { corpus: c, key: k }, ...lexView }; }
+  if (el.dataset.ref) { const x = parseOsis(el.dataset.ref); return x && STRUCT[x.b] ? { ref: x } : null; }
+  if (el.dataset.sref) { const x = parseRef(el.dataset.sref); return x ? { ref: x } : null; }
+  if (el.dataset.root) return { corpus: 'heb', q: 'root:' + el.dataset.root };
+  if (el.dataset.search) return { corpus: el.dataset.corpus || ST.corpus, q: el.dataset.search, scope: ST.scope };
+  if (el.dataset.q) return { corpus: ST.corpus, q: el.dataset.q, scope: ST.scope };
+  if (el.dataset.h !== undefined) {
+    const r = kwicRows[+el.dataset.h]; if (!r) return null;
+    const mt = (CMAP[ST.corpus].books.find(x => x.id === r.b) || {}).mt || r.b, [c, v] = r.k.split(':').map(Number);
+    return STRUCT[mt] ? { ref: { b: mt, c, v } } : null;
+  }
+  if (el.dataset.i !== undefined) {
+    const o = REG[+el.dataset.i]; if (!o) return null;
+    if (o.kind === 'heb') { const k = lemKey(o.w[1]); return k ? { lemma: { corpus: 'heb', key: k }, ...lexView } : null; }
+    if (o.kind === 'lxx') return { lemma: { corpus: 'lxx', key: String(o.w[1]) }, ...lexView };
+  }
+  return null;
+}
+function openFrom(e) {
+  if (e.target.closest('#wtabs, .popover, dialog')) return;
+  const el = e.target.closest(NEWTAB_SEL); if (!el) return;
+  const st = linkState(el); if (!st) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  newTab(st, { background: !e.shiftKey });
+}
+document.addEventListener('click', e => { if ((e.ctrlKey || e.metaKey) && e.button === 0) openFrom(e); }, true);
+document.addEventListener('auxclick', e => { if (e.button === 1) openFrom(e); }, true);
+document.addEventListener('mousedown', e => { if (e.button === 1 && e.target.closest(NEWTAB_SEL + ',.wt')) e.preventDefault(); }, true);
+/* tab strip */
+(() => {
+  const strip = $('#wtabs');
+  let dragId = null;
+  strip.addEventListener('click', e => {
+    if (e.target.closest('.wt-new')) return newTab({}, { focus: true });
+    const t = e.target.closest('.wt'); if (!t) return;
+    if (e.target.closest('.wt-x')) return closeTab(t.dataset.id);
+    if (!e.target.closest('[contenteditable="true"]')) activate(t.dataset.id);
+  });
+  strip.addEventListener('auxclick', e => { const t = e.target.closest('.wt'); if (t && e.button === 1) closeTab(t.dataset.id); });
+  strip.addEventListener('dblclick', e => {
+    const t = e.target.closest('.wt');
+    if (!t) { if (e.target.closest('.wt-list') || e.target === strip) newTab({}, { focus: true }); return; }
+    const tt = $('.wt-t', t), tab = TABS.find(x => x.id === t.dataset.id), old = tt.textContent;
+    tt.contentEditable = 'true'; t.draggable = false; tt.focus();
+    getSelection().selectAllChildren(tt);
+    const done = keep => {
+      tt.removeAttribute('contenteditable');
+      const v = tt.textContent.trim();
+      if (keep && tab) tab.title = v && v !== tabInfo(tab.st).t ? v.slice(0, 60) : '';
+      saveTabs();
+    };
+    tt.onkeydown = k => { if (k.key === 'Enter') { k.preventDefault(); tt.onblur = null; done(true); } else if (k.key === 'Escape') { tt.onblur = null; tt.textContent = old; done(false); } k.stopPropagation(); };
+    tt.onblur = () => done(true);
+  });
+  strip.addEventListener('dragstart', e => { const t = e.target.closest('.wt'); if (!t) return; dragId = t.dataset.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'tab'); });
+  strip.addEventListener('dragover', e => {
+    if (!dragId) return;
+    const t = e.target.closest('.wt'); $$('.wt.drop-before', strip).forEach(x => x.classList.remove('drop-before'));
+    e.preventDefault();
+    if (t && t.dataset.id !== dragId) t.classList.add('drop-before');
+  });
+  strip.addEventListener('drop', e => {
+    if (!dragId) return;
+    e.preventDefault();
+    const t = e.target.closest('.wt'), from = TABS.findIndex(x => x.id === dragId);
+    const [moved] = TABS.splice(from, 1);
+    const to = t ? TABS.findIndex(x => x.id === t.dataset.id) : TABS.length;
+    TABS.splice(to < 0 ? TABS.length : to, 0, moved);
+    dragId = null; saveTabs();
+  });
+  strip.addEventListener('dragend', () => { dragId = null; $$('.wt.drop-before', strip).forEach(x => x.classList.remove('drop-before')); });
+})();
+
+Layout.init({
+  // a view was moved between the reader and the side pane: show it where it went
+  onViews: (v, to) => {
+    if (to === 'side') ST.stab = v; else ST.rtab = v;
+    if (CORPORA.length) { renderReader(true); writeHash(); }
+  },
+  onPanes: () => { if (CORPORA.length && Layout.sideVisible() && !$('#sideBody').firstChild) renderZone('side'); },
+});
+
 /* ---------------- wiring ---------------- */
 document.addEventListener('click', e => { if (e.target.id === 'wTour' && window.Tour) Tour.start(); });
 document.addEventListener('click', e => { const m = e.target.closest('[data-mode]'); if (m) setMode(m.dataset.mode); });
@@ -1273,7 +1520,7 @@ function fillCorpus() {
 function setMode(m) {
   S.mode = m; saveS(); applySettings(); fillCorpus(); switchCorpus(); renderWelcome(); renderReader();
   if (ST.res) renderResults();
-  if (m === 'simple') { const b = $('#builder'); if (b) b.hidden = true; if (['witness', 'tools'].includes(ST.rtab)) { ST.rtab = 'parallel'; renderReader(); } }
+  if (m === 'simple') { const b = $('#builder'); if (b) b.hidden = true; renderReader(); }
 }
 function switchCorpus() {
   ST.corpus = $('#corpus').value;
@@ -1293,13 +1540,15 @@ async function boot() {
   renderWelcome();
   buildKeyboard();
   readHash();
+  initTabs();
   fillCorpus();
   $('#corpus').value = ST.corpus; $('#q').value = ST.q; $('#scope').value = ST.scope;
   if (ST.scope && $('#scope').value !== ST.scope) { const o = document.createElement('option'); o.value = o.textContent = ST.scope; $('#scope').appendChild(o); $('#scope').value = ST.scope; }
   switchCorpus();
   $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
   renderReader(true);
-  if (ST.q) runSearch();
+  saveTabs();
+  if (ST.q) runSearch(undefined, undefined, { quiet: true });
   const tq = new URLSearchParams(location.search).get('tour');
   if (tq !== null && window.Tour) setTimeout(() => Tour.start(tq || undefined), 400);
   // warm up Hebrew engine in the background after first paint
@@ -1319,7 +1568,7 @@ $('#helpBtn').onclick = openHelp;
 $('#colsBtn').onclick = openCols;
 $('#sortSel').onchange = e => { ST.sort = e.target.value; if (ST.tab === 'analysis') ST.tab = 'kwic'; renderResults(); };
 $$('#results .pane-tabs [data-tab]').forEach(b => b.onclick = () => { ST.tab = b.dataset.tab; renderResults(); });
-$$('#reader .pane-tabs [data-rtab]').forEach(b => b.onclick = () => { ST.rtab = b.dataset.rtab; writeHash(); renderReader(true); });
+$$('[data-rtab]').forEach(b => { b.draggable = true; b.onclick = () => showView(b.dataset.rtab, true); });
 $('#gotoForm').onsubmit = e => { e.preventDefault(); const r = parseRef($('#goto').value); if (r) gotoRef(r.b, r.c, r.v, { keepTab: true }); else $('#goto').select(); };
 function stepChapter(d) {
   const ord = CMAP.heb.books.map(b => b.id);
@@ -1339,20 +1588,12 @@ $('#exportBtn').onclick = async () => {
   a.download = `mikra-${ST.corpus}-${ST.q.replace(/[^\w֐-׿]+/g, '_').slice(0, 40)}.csv`;
   a.click();
 };
-// splitter
-(() => {
-  const sp = $('#splitter'), left = $('#results');
-  let drag = false;
-  sp.onmousedown = () => { drag = true; document.body.style.userSelect = 'none'; };
-  window.addEventListener('mouseup', () => { drag = false; document.body.style.userSelect = ''; });
-  window.addEventListener('mousemove', e => { if (!drag) return; const pct = Math.min(80, Math.max(20, 100 * e.clientX / window.innerWidth)); left.style.flex = `0 0 ${pct}%`; });
-})();
 document.addEventListener('click', e => {
   for (const id of ['histPop', 'settingsPop']) { const p = $('#' + id); if (!p.hidden && !p.contains(e.target) && !e.target.closest('#histBtn,#settingsBtn')) p.hidden = true; }
 });
 document.addEventListener('keydown', e => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName);
-  if (e.key === 'Escape') { $('#kbd').hidden = true; $('#histPop').hidden = true; $('#settingsPop').hidden = true; if (typing) document.activeElement.blur(); return; }
+  if (e.key === 'Escape') { $('#kbd').hidden = true; $('#layoutPop').hidden = true; $('#histPop').hidden = true; $('#settingsPop').hidden = true; if (typing) document.activeElement.blur(); return; }
   if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key;
   if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
@@ -1363,7 +1604,10 @@ document.addEventListener('keydown', e => {
   else if (k === 'b') $('#builderBtn').click();
   else if (k === '?') openHelp();
   else if (k === 'd' && window.Lexica) Lexica.openBrowser();
-  else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) { ST.rtab = { w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]; writeHash(); renderReader(true); }
+  else if ({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k]) showView({ w: 'witness', p: 'parallel', l: 'lexicon', x: 'xref', t: 'tools' }[k], true);
+  else if (k === 'n') newTab({}, { focus: true });
+  else if (k === 'T') reopenTab();
+  else if (k === '{' || k === '}') cycleTab(k === '}' ? 1 : -1);
 });
 // a link to another #q=…/#r=… on this page (e.g. from the guide, or Back/Forward) re-reads the state
 window.addEventListener('hashchange', () => {
@@ -1374,7 +1618,7 @@ window.addEventListener('hashchange', () => {
   if (ST.corpus !== c0) switchCorpus();
   $('#goto').value = `${bookName(ST.ref.b)} ${ST.ref.c}:${ST.ref.v}`;
   renderReader(true);
-  if (ST.q && (ST.q !== q0 || ST.corpus !== c0 || ST.scope !== s0)) runSearch();
+  if (ST.q && (ST.q !== q0 || ST.corpus !== c0 || ST.scope !== s0)) runSearch(); else saveTabs();
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
@@ -1382,7 +1626,8 @@ window.Mikra = {
   runSearch: (c, q, o) => runSearch(c, q, o || {}),
   gotoRef: (b, c, v) => gotoRef(b, c, v, { keepTab: true }),
   openLemma: (c, k) => openLemma(c, k),
-  setReaderTab: t => { ST.rtab = t; writeHash(); renderReader(true); },
+  setReaderTab: t => showView(t, true),
+  newTab: (st, o) => newTab(st || {}, o || {}),
   setResultsTab: t => { ST.tab = t; renderResults(); },
   getMode: () => S.mode,
   setMode: m => setMode(m),

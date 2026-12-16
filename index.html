@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Hebrew:wght@400;600&family=Noto+Sans+Syriac&family=Noto+Serif:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/lexica.css">
+<link rel="stylesheet" href="css/workspace.css">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#8a4b16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%D7%90%3C/text%3E%3C/svg%3E">
@@ -38,6 +39,13 @@
   </div>
 </header>
 
+<nav id="wtabs" aria-label="Open tabs">
+  <div class="wt-list" role="tablist"></div>
+  <button type="button" class="wt-new" title="New tab (n). Ctrl-click or middle-click any link, word or result to open it in a new tab.">+</button>
+  <span class="spacer"></span>
+  <button type="button" id="layoutBtn" title="Arrange, resize, hide and show the panes">Layout ▾</button>
+</nav>
+
 <section id="builder" hidden>
   <div class="builder-head">
     <strong>Construct search</strong>
@@ -54,6 +62,7 @@
 <div id="kbd" hidden></div>
 <div id="histPop" class="popover" hidden></div>
 <div id="settingsPop" class="popover" hidden></div>
+<div id="layoutPop" class="popover" hidden></div>
 
 <main id="main">
   <section id="results" class="pane">
@@ -78,14 +87,13 @@
       <div id="welcome"></div>
     </div>
   </section>
-  <div id="splitter" title="Drag to resize"></div>
   <section id="reader" class="pane">
     <div class="pane-tabs">
-      <button data-rtab="parallel" class="on"><span class="lbl-adv">Parallel</span><span class="lbl-simple">Read</span></button>
+      <span class="zone-views" data-zone="reader"><button data-rtab="parallel" class="on"><span class="lbl-adv">Parallel</span><span class="lbl-simple">Read</span></button>
       <button data-rtab="witness" class="adv">Witnesses</button>
       <button data-rtab="lexicon"><span class="lbl-adv">Lexicon</span><span class="lbl-simple">Word study</span></button>
       <button data-rtab="xref"><span class="lbl-adv">Cross-refs</span><span class="lbl-simple">Related verses</span></button>
-      <button data-rtab="tools" class="adv">Passage tools</button>
+      <button data-rtab="tools" class="adv">Passage tools</button></span>
       <span class="spacer"></span>
       <form id="gotoForm"><input id="goto" placeholder="Go to… Gen 1:1" spellcheck="false"></form>
       <button id="prevCh" class="icon" title="Previous chapter">◀</button>
@@ -93,6 +101,10 @@
       <button id="colsBtn" title="Choose texts to show">Texts</button>
     </div>
     <div id="readerBody" class="pane-body"></div>
+  </section>
+  <section id="side" class="pane" hidden>
+    <div class="pane-tabs"><span class="zone-views" data-zone="side"></span><span class="spacer"></span></div>
+    <div id="sideBody" class="pane-body"></div>
   </section>
 </main>
 
@@ -105,6 +117,7 @@
 <script src="js/morph.js"></script>
 <script src="js/glossary.js"></script>
 <script src="js/lexica.js"></script>
+<script src="js/layout.js"></script>
 <script src="js/app.js"></script>
 <script src="js/qassist.js"></script>
 <script src="js/tour.js"></script>
