@@ -310,6 +310,7 @@ function renderPlan(plan, q, homs) {
 const statusEl = $('#status');
 function setStatus(html) { statusEl.innerHTML = html; }
 let HINT = '';
+const setNavCount = n => { const el = $('#mnavCount'); if (el) el.textContent = n ? (n > 9999 ? Math.round(n / 1000) + 'k' : n.toLocaleString()) : ''; };
 async function runSearch(corpus, q, opts = {}) {
   HINT = opts.hint || '';
   if (corpus) ST.corpus = corpus;
@@ -333,7 +334,7 @@ async function runSearch(corpus, q, opts = {}) {
     renderPlan(res.plan, ST.q, res.lemmaMatches);
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
     const rn = res.reconMode ? ` · <span title="Dead Sea Scrolls: which reconstructed words are searched is set under Settings (⚙).">${res.reconSkipped ? `${res.reconSkipped.toLocaleString()} ${res.reconMode === 'none' ? 'partly or wholly' : 'wholly'} reconstructed matches left out` : ''}${res.reconSkipped && res.reconPartial ? '; ' : ''}${res.reconPartial ? `${res.reconPartial.toLocaleString()} hits are partly reconstructed` : ''}</span>` : '';
-    $('#mnavCount').textContent = res.total ? (res.total > 9999 ? Math.round(res.total / 1000) + 'k' : res.total.toLocaleString()) : '';
+    setNavCount(res.total);
     setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s${rn}`);
     renderResults();
   } catch (err) {
@@ -1384,6 +1385,8 @@ function activate(id) {
     if (ST.q) runSearch(undefined, undefined, { quiet: true });
     else { body.innerHTML = '<div id="welcome"></div>'; renderWelcome(); }
   }
+  setNavCount(ST.res && ST.res.total);
+  $('#mhit').hidden = true;
   renderReader(true);
   history.replaceState(null, '', '#' + hashOf(ST));
   saveTabs();
