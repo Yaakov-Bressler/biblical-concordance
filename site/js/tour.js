@@ -84,6 +84,7 @@ function ensureDom() {
 function place() {
   const s = STEPS[i];
   const el = s.el && document.querySelector(s.el);
+  if (el && window.Mikra && Mikra.reveal) Mikra.reveal(el);
   const r = el && el.offsetParent !== null ? el.getBoundingClientRect() : null;
   if (r && r.width) {
     const pad = 6;
