@@ -23,6 +23,10 @@ function applySettings() {
   document.documentElement.style.setProperty('--hfs', S.hfs);
 }
 applySettings();
+/* phone layout (≤760px): one pane at a time, bottom sheets instead of hover; see "phone" below */
+const PHONE_MQ = matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');  // incl. phones held sideways
+const PHONE = () => PHONE_MQ.matches;
+let setView = () => {};
 
 /* ---------------- worker RPC ---------------- */
 const worker = new Worker('js/engine.js');
@@ -222,7 +226,7 @@ async function showDetails(o, pin) {
       ${w[3] && w[3].n ? `<span class="muted" title="${esc(w[3].n.join('\n'))}">note: ${esc(w[3].n[0].slice(0, 90))}</span>` : ''}
       <span class="muted">${esc(w[2])}</span><span class="syn"></span>`;
     if (o.b && o.k && o.wi !== undefined) synBook(o.b).then(d => { const sy = d && d.v[o.k] && d.v[o.k][o.wi]; const el = $('.syn', details); if (el && sy) el.innerHTML = synLine(sy, d.codes); });
-    if (pin && lk) openLemma('heb', lk);
+    if (pin && lk) { if (PHONE()) wordSheet(`heb:${lk}`); else openLemma('heb', lk); }
   } else if (o.kind === 'lxx') {
     await lxxLem();
     const w = o.w, L = LXXLEM[w[1]] || [];
@@ -230,10 +234,18 @@ async function showDetails(o, pin) {
       <span class="d-parse">${Gloss.explainHTML(Morph.describeGrk(w[2] || ''))}</span>
       <span>Lemma: <a data-lemma="lxx:${w[1]}"><span class="d-grk">${esc(L[0] || '')}</span></a> “${esc(L[1] || '')}” <span class="muted">${esc(L[2] || '')}</span></span>
       <span class="muted">${esc(w[2] || '')}</span>`;
-    if (pin) openLemma('lxx', String(w[1]));
+    if (pin) { if (PHONE()) wordSheet(`lxx:${w[1]}`); else openLemma('lxx', String(w[1])); }
   }
 }
+/** phone: the details bar becomes a bottom sheet with a button to the full word study */
+function wordSheet(lemma) {
+  details.insertAdjacentHTML('afterbegin', `<button type="button" class="icon sheet-x" aria-label="Close">✕</button>`);
+  details.insertAdjacentHTML('beforeend', `<button type="button" class="primary sheet-go" data-lemma="${esc(lemma)}">Word study →</button>`);
+  document.body.classList.add('det-open');
+  details.scrollTop = 0;
+}
 document.addEventListener('mouseover', e => {
+  if (PHONE()) return;  // a tap also fires mouseover; the click handler shows the sheet
   const el = e.target.closest('.w[data-i]');
   if (el) showDetails(REG[+el.dataset.i]);
 });
@@ -300,6 +312,7 @@ async function runSearch(corpus, q, opts = {}) {
   $('#corpus').value = ST.corpus; $('#q').value = ST.q;
   if (opts.scope !== undefined) { ST.scope = opts.scope; $('#scope').value = ST.scope; }
   if (!ST.q.trim()) return;
+  setView('results');
   addHistory(ST.corpus, ST.q, ST.scope);
   writeHash();
   setStatus('<span class="spinner"></span> searching…');
@@ -312,6 +325,7 @@ async function runSearch(corpus, q, opts = {}) {
     renderPlan(res.plan, ST.q, res.lemmaMatches);
     const secs = ((performance.now() - t0) / 1000).toFixed(2);
     const rn = res.reconMode ? ` · <span title="Dead Sea Scrolls: which reconstructed words are searched is set under Settings (⚙).">${res.reconSkipped ? `${res.reconSkipped.toLocaleString()} ${res.reconMode === 'none' ? 'partly or wholly' : 'wholly'} reconstructed matches left out` : ''}${res.reconSkipped && res.reconPartial ? '; ' : ''}${res.reconPartial ? `${res.reconPartial.toLocaleString()} hits are partly reconstructed` : ''}</span>` : '';
+    $('#mnavCount').textContent = res.total ? (res.total > 9999 ? Math.round(res.total / 1000) + 'k' : res.total.toLocaleString()) : '';
     setStatus(`<b>${res.total.toLocaleString()}</b> hits in <b>${res.verses.toLocaleString()}</b> verses${res.capped ? ' (capped)' : ''} · ${secs}s${rn}`);
     renderResults();
   } catch (err) {
@@ -470,6 +484,9 @@ function selectHit(i) {
   const mt = (CMAP[ST.corpus].books.find(x => x.id === r.b) || {}).mt || r.b;
   const [c, v] = r.k.split(':').map(Number);
   if (STRUCT[mt]) gotoRef(mt, c, v, { hl: { corpus: ST.corpus, idx: new Set(r.kw) } });
+  const total = ST.res ? ST.res.total : kwicRows.length;
+  $('#mhit .mh-n').textContent = `Hit ${(i + 1).toLocaleString()} of ${total.toLocaleString()}`;
+  $('#mhit').hidden = false;
 }
 
 /* ---------------- analysis ---------------- */
@@ -543,6 +560,8 @@ async function gotoRef(b, c, v, opts = {}) {
   writeHash();
   $('#goto').value = `${bookName(b)} ${c}:${v || 1}`;
   if (ST.rtab === 'lexicon' && !opts.keepTab) ST.rtab = 'parallel';
+  if (!opts.hl) $('#mhit').hidden = true;
+  setView('reader');
   renderReader(true);
 }
 async function renderReader(scroll) {
@@ -576,13 +595,13 @@ async function renderParallel(body, scroll) {
       let extra = '';
       if (cid === 'heb' && d.seg && d.seg[k]) extra = `<span class="seg" title="${d.seg[k] === 'p' ? 'petuchah' : 'setumah'}">${d.seg[k] === 'p' ? 'פ' : 'ס'}</span>`;
       if (cid === 'mam' && d.notes && d.notes[k]) extra = ` <span class="kq" title="${esc(d.notes[k].map(n => n[1]).join('\n'))}">◦</span>`;
-      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}">${verseHTML(cid, val, hl, { b, k })}${extra}${orig}</td>`;
+      return `<td class="${SCRIPT_CLASS(cid)}" dir="${CMAP[cid].dir}" data-corpus="${cid}" data-label="${esc(CMAP[cid].short || CMAP[cid].name.replace(/ \(.*\)$/, ''))}">${verseHTML(cid, val, hl, { b, k })}${extra}${orig}</td>`;
     }).join('')}</tr>`;
   }
   body.innerHTML = `<div class="chapter-head"><h2>${esc(bookName(b))} ${c}</h2><span class="muted he" style="font-size:1em">${esc((CMAP.heb.books.find(x => x.id === b) || {}).he || '')}</span><span class="spacer"></span>
     <label class="muted" title="Show how the Hebrew and Greek are pronounced, in English letters"><input type="checkbox" id="pron" ${S.translit !== 'off' ? 'checked' : ''}> pronunciation</label>
     <label class="muted" title="Put the English meaning under every Hebrew and Greek word"><input type="checkbox" id="ilin" ${S.interlinear ? 'checked' : ''}> ${SIMPLE() ? 'word-by-word English' : 'interlinear'}</label></div>
-    <table class="ptable"><colgroup><col style="width:3.2em">${cols.map(() => '<col>').join('')}</colgroup>${head}${rows}</table>`;
+    <table class="ptable${cols.length > 2 ? ' many' : ''}"><colgroup><col style="width:3.2em">${cols.map(() => '<col>').join('')}</colgroup>${head}${rows}</table>`;
   $('#ilin').onchange = e => { S.interlinear = e.target.checked; saveS(); renderReader(); };
   $('#pron').onchange = e => { S.translit = e.target.checked ? (S.translit === 'only' ? 'only' : 'under') : 'off'; if (S.tstyle === 'academic' && SIMPLE() && e.target.checked) S.tstyle = 'simple'; saveS(); renderReader(); if (ST.res) renderResults(); };
   $$('td.vn', body).forEach(td => td.onclick = () => { ST.ref.v = +td.dataset.goto; readerHL = null; writeHash(); $$('tr.cur', body).forEach(x => x.classList.remove('cur')); td.parentElement.classList.add('cur'); $('#goto').value = `${bookName(b)} ${c}:${ST.ref.v}`; });
@@ -791,6 +810,7 @@ async function openLemma(corpus, key) {
   ST.lemma = { corpus, key: String(key) };
   ST.rtab = 'lexicon';
   writeHash();
+  setView('reader');
   renderReader();
 }
 async function renderLexicon(body) {
@@ -1378,6 +1398,86 @@ window.addEventListener('hashchange', () => {
 });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
+/* ---------------- phone ----------------
+   Under 760px wide: one pane at a time (results or reader) switched from a bottom bar,
+   word details in a bottom sheet, popovers as sheets, swipe between chapters. */
+(() => {
+  const body = document.body, panes = { results: $('#results'), reader: $('#reader') };
+  const scrollMem = {};
+  let view = '';
+  setView = v => {
+    if (!PHONE()) { view = v; return; }
+    closeSheets();
+    if (v === view) return;
+    const cur = view && panes[view] && $('.pane-body', panes[view]);
+    if (cur) scrollMem[view] = cur.scrollTop;
+    view = v;
+    body.dataset.view = v;
+    $$('#mnav [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+    const nb = $('.pane-body', panes[v]);
+    if (nb && scrollMem[v] != null) requestAnimationFrame(() => { nb.scrollTop = scrollMem[v]; });
+  };
+  function closeSheets(keepMenu) {
+    body.classList.remove('det-open');
+    if (!keepMenu) { body.classList.remove('menu-open'); $('#mnavMore').setAttribute('aria-expanded', 'false'); }
+    $('#histPop').hidden = true; $('#settingsPop').hidden = true;
+    $$('.w.sel').forEach(x => x.classList.remove('sel'));
+  }
+  function apply() {
+    const on = PHONE();
+    body.classList.toggle('phone', on);
+    if (on) { const v = view || (ST.q ? 'results' : (location.hash.includes('r=') ? 'reader' : 'results')); view = ''; setView(v); }
+    else { delete body.dataset.view; closeSheets(); }
+    $('#details .muted') && ($('#details .muted').textContent = on || matchMedia('(hover: none)').matches ? 'Tap a Hebrew or Greek word for its details.' : 'Instant details: hover over a Hebrew or Greek word.');
+  }
+  PHONE_MQ.addEventListener('change', apply);
+  apply();
+  $$('#mnav [data-view]').forEach(b => b.onclick = () => {
+    if (b.dataset.view === view && !body.classList.contains('menu-open')) { const pb = $('.pane-body', panes[view]); pb && pb.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    closeSheets(); setView(b.dataset.view);
+  });
+  $('#mnavMore').onclick = e => {
+    e.stopPropagation();
+    const open = !body.classList.contains('menu-open');
+    closeSheets(); body.classList.toggle('menu-open', open);
+    e.currentTarget.setAttribute('aria-expanded', String(open));
+  };
+  // a choice in the More sheet closes it (the settings/history popovers open as their own sheets)
+  $('.top-right').addEventListener('click', e => { if (PHONE() && e.target.closest('button,a')) setTimeout(() => { body.classList.remove('menu-open'); $('#mnavMore').setAttribute('aria-expanded', 'false'); }, 0); });
+  // tap outside a sheet closes it
+  document.addEventListener('click', e => {
+    if (!PHONE()) return;
+    if (e.target.closest('.sheet-x')) { closeSheets(); return; }
+    if (body.classList.contains('det-open') && !e.target.closest('#details,.w[data-i],#mnav')) body.classList.remove('det-open');
+    if (body.classList.contains('menu-open') && !e.target.closest('.top-right,#mnav')) { body.classList.remove('menu-open'); $('#mnavMore').setAttribute('aria-expanded', 'false'); }
+  });
+  // step through hits from the reader
+  $('#mhit').onclick = e => {
+    const b = e.target.closest('[data-mh]'); if (!b) return;
+    const d = +b.dataset.mh;
+    if (!d) { setView('results'); return; }
+    const n = curHit + d;
+    if (n < 0) return;
+    if (n >= kwicRows.length) { if (ST.res && kwicRows.length < ST.res.total) moreRows().then(() => selectHit(n)); return; }
+    selectHit(n);
+  };
+  // swipe left/right in the reader: next/previous chapter
+  let sx = 0, sy = 0, st = 0;
+  const rb = $('#readerBody');
+  rb.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; st = Date.now(); }, { passive: true });
+  rb.addEventListener('touchend', e => {
+    if (!PHONE() || ST.rtab !== 'parallel' || e.touches.length) return;
+    const t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (Date.now() - st > 600 || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+    if (e.target.closest('.pg, table.t, .algrid') || getSelection().toString()) return;
+    rb.classList.add(dx < 0 ? 'swipe-l' : 'swipe-r');
+    setTimeout(() => rb.classList.remove('swipe-l', 'swipe-r'), 260);
+    stepChapter(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  // Android back button / iOS edge swipe: leave the reader for the results before leaving the page
+  // (handled by the browser; nothing to intercept, the hash only changes with replaceState)
+})();
+
 window.Mikra = {
   runSearch: (c, q, o) => runSearch(c, q, o || {}),
   gotoRef: (b, c, v) => gotoRef(b, c, v, { keepTab: true }),
@@ -1393,6 +1493,7 @@ window.Mikra = {
   corpusName: c => (CMAP[c] ? CMAP[c].name : c),
   isTagged: c => c === 'heb' || c === 'lxx',
   submit: () => $('#searchForm').requestSubmit(),
+  reveal: el => { if (!PHONE() || !el) return; if (el.closest('#results')) setView('results'); else if (el.closest('#reader')) setView('reader'); else if (el.id === 'details') document.body.classList.add('det-open'); else if (el.closest('.top-right')) document.body.classList.add('menu-open'); },
   openBuilder: on => { const b = $('#builder'); b.hidden = !on; if (on) renderBuilder(); },
 };
 boot().catch(err => { document.body.insertAdjacentHTML('afterbegin', `<div class="err">Failed to start: ${esc(err.message)}</div>`); });

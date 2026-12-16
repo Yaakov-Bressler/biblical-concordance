@@ -119,6 +119,7 @@ async function showWordPop(el) {
   placeNear(el, pop);
 }
 async function hoverWord(el) {
+  if (document.body.classList.contains('phone')) return;  // phone: the tap popup is enough
   const lang = el.dataset.lx, word = el.textContent.trim();
   const det = $('#details'); if (!det) return;
   const res = await lookup(lang, word).catch(() => []);
