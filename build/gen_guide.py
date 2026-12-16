@@ -280,7 +280,7 @@ body.guide {{ overflow: auto; display: block; height: auto; }}
 .guide header#top {{ position: sticky; top: 0; z-index: 5; }}
 .guide-wrap {{ display: grid; grid-template-columns: 240px minmax(0, 760px); gap: 40px; max-width: 1080px; margin: 0 auto; padding: 24px 20px 80px; }}
 .guide nav.toc {{ position: sticky; top: 70px; align-self: start; max-height: calc(100vh - 90px); overflow: auto; font-size: .9em; }}
-.guide nav.toc ol {{ padding-left: 1.3em; margin: 0; }}
+.guide nav.toc ol {{ padding-left: 2em; margin: 0; }}
 .guide nav.toc li {{ margin: 4px 0; }}
 .guide main {{ line-height: 1.6; }}
 .guide h1 {{ font-size: 1.7em; margin: 0 0 .3em; }}

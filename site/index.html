@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Mikra Concordance · Hebrew Bible, versions and witnesses</title>
 <meta name="description" content="Free morphological concordance of the Hebrew Bible with BDB, Targum, Septuagint, Peshitta, Vulgate, Samaritan Pentateuch and Dead Sea Scrolls.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -108,8 +108,15 @@
   </section>
 </main>
 
+<div id="mhit" hidden><button type="button" data-mh="-1" aria-label="Previous hit">‹</button><button type="button" data-mh="0" class="mh-n" title="Back to the results"></button><button type="button" data-mh="1" aria-label="Next hit">›</button></div>
 <footer id="details" aria-live="polite"><span class="muted">Instant details: hover over a Hebrew or Greek word.</span></footer>
 
+<nav id="mnav" aria-label="Sections">
+  <button type="button" data-view="results"><svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="ml">Results</span><b id="mnavCount"></b></button>
+  <button type="button" data-view="reader"><svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5zM12 6v13"/></svg><span class="ml">Read</span></button>
+  <button type="button" data-open-lexica><span class="mi heb-i">א</span><span class="ml">Lexica</span></button>
+  <button type="button" id="mnavMore" aria-expanded="false"><svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg><span class="ml">More</span></button>
+</nav>
 <dialog id="helpDlg"></dialog>
 <dialog id="colsDlg"></dialog>
 
